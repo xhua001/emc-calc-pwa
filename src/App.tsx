@@ -20,12 +20,18 @@ import { CurrentProbe } from './pages/calculators/CurrentProbe'
 import { TemGtem } from './pages/calculators/TemGtem'
 import { LongWire } from './pages/calculators/LongWire'
 import { DistanceLimit } from './pages/calculators/DistanceLimit'
+import { PowerSimulation, type SimulationStart } from './pages/calculators/PowerSimulation'
 
-const calculators: Record<ToolId, ComponentType> = {
+interface CalculatorProps {
+  record: RecordResult
+  initial?: SimulationStart
+  openSimulation: (start: SimulationStart) => void
+}
+const calculators: Record<ToolId, ComponentType<CalculatorProps>> = {
   'basic-units': BasicUnits, 'immunity-modulation': ImmunityModulation, antenna: Antenna,
   vswr: Vswr, wavelength: Wavelength, 'rf-selection': RfSelection, 'em-field': EmField,
   'bci-probe': BciProbe, 'current-probe': CurrentProbe, 'tem-gtem': TemGtem,
-  'long-wire': LongWire, 'distance-limit': DistanceLimit,
+  'long-wire': LongWire, 'distance-limit': DistanceLimit, 'power-simulation': PowerSimulation,
 }
 const tabs = [
   ['home', '工具箱', LayoutGrid], ['quick', '常用换算', ArrowLeftRight],
@@ -39,6 +45,7 @@ function currentPage(): Page {
 
 export default function App({ offline }: { offline: string }) {
   const [page, setPage] = useState(currentPage)
+  const [start, setStart] = useState<SimulationStart>()
   const [data, setData] = useState(loadData)
   const initialData = useRef(data)
   const [query, setQuery] = useState('')
@@ -64,6 +71,8 @@ export default function App({ offline }: { offline: string }) {
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
   useEffect(() => {
+    // Only seed the first mount from module 2. Shell reset restores the ISO defaults.
+    if (page === 'power-simulation') setStart(undefined)
     document.title = (id ? tools[id].title : tabName) + ' · EMC 便捷电磁计算工具箱'
   }, [id, tabName])
   useEffect(() => {
@@ -139,7 +148,10 @@ export default function App({ offline }: { offline: string }) {
         {page === 'profile' && <ProfilePage {...{ data, update, open, copy, offline }}
           clear={() => setData(prev => ({ ...prev, history: [] }))}/>}
         {id && Calculator && <CalculatorShell key={id} {...{ id, back, record, favorites, toggleFavorite }}>
-          <Calculator/>
+          <Calculator record={record} initial={start} openSimulation={seed => {
+            setStart(seed)
+            open('power-simulation')
+          }}/>
         </CalculatorShell>}
       </main>
       <nav aria-label="主导航">

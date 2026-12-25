@@ -26,11 +26,13 @@ export function HomePage({ query, setQuery, open, ...favorite }: Props) {
       </div>
       <div className="tool-grid">
         {ids.map(id => {
-          const { title, subtitle, icon: Icon } = tools[id]
-          return <div className="tool" key={id}>
+          const tool = tools[id]
+          const { title, subtitle, icon: Icon } = tool
+          const badge = 'badge' in tool ? tool.badge : null
+          return <div className={badge ? 'tool sim-tool' : 'tool'} key={id}>
             <button className="open-tool" onClick={() => open(id)}>
               <span className="tool-icon"><Icon size={25} strokeWidth={1.8}/></span>
-              <strong>{title}</strong><span>{subtitle}</span>
+              <strong>{title}{badge && <span className="sim-badge">{badge}</span>}</strong><span>{subtitle}</span>
             </button>
             <Favorite id={id} {...favorite}/>
           </div>

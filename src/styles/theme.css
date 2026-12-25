@@ -239,3 +239,139 @@ textarea { height: 42vh; resize: vertical; padding: 12px }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important }
 }
+
+/* ISO 11452-2 */
+.tool.sim-tool {
+  grid-column: 1 / -1;
+  border-color: var(--green);
+  background: linear-gradient(108deg, var(--card) 55%, var(--tint));
+}
+.sim-tool .open-tool {
+  display: grid; grid-template-columns: auto 1fr; column-gap: 12px;
+  align-items: center; padding-right: 43px;
+}
+.sim-tool .tool-icon { grid-row: span 2; margin: 0; background: var(--green); color: var(--on-green) }
+.sim-badge {
+  display: inline-block; margin-left: 7px; padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; background: var(--green); color: var(--on-green); vertical-align: 2px;
+}
+.sim-footer:empty { display: none }
+.sim-jump {
+  width: 100%; padding: 12px; background: var(--tint); border-radius: 12px;
+  border: 1px solid var(--green); color: var(--deep); font-weight: 650;
+}
+.app:has(.simulation), .app:has(.simulation) nav { width: min(100%, 1180px) }
+.simulation {
+  --sim-blue: #0284c7;
+  --sim-orange: #d97706;
+  --sim-purple: #8054c4;
+  --sim-red: #dc3028;
+  overflow-wrap: anywhere;
+}
+[data-theme=dark] .simulation {
+  --sim-blue: #50bcf6;
+  --sim-orange: #ffb548;
+  --sim-purple: #be9afb;
+  --sim-red: #ff736b;
+}
+.sim-layout, .sim-kpis { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr) }
+.sim-layout > .stack, .sim-axes > *, .sim-kpis > * { min-width: 0 }
+.sim-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+.sim-kpis .panel { gap: 7px; font-size: 13px }
+.sim-kpis h3 { font-size: 13px }
+.sim-kpis b { font-size: 12px; color: var(--deep) }
+.sim-kpis p { line-height: 1.5 }
+.sim-kpis .sim-peak {
+  background: linear-gradient(135deg, var(--tint), var(--card)); color: var(--deep);
+  border-color: color-mix(in srgb, var(--green) 35%, var(--border));
+}
+.sim-peak strong { font-size: clamp(18px, 4.8vw, 28px); line-height: 1.2; letter-spacing: -.6px }
+.sim-peak span { font-weight: 600 }
+.sim-safety { grid-column: 1 / -1 }
+.sim-safety > div { border-radius: 9px; padding: 8px 10px; font-weight: 600 }
+.sim-safety > div > div { margin-top: 2px; font-weight: 500 }
+.sim-ok, .sim-note { background: var(--tint); color: var(--deep) }
+.sim-unknown { background: var(--control); color: var(--muted) }
+.sim-row, .sim-library, .sim-buttons, .sim-axes, .sim-legend, .sim-cursor {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.sim-row, .sim-cursor { justify-content: space-between }
+.sim-nav { margin-block: -8px; gap: 12px }
+.sim-nav small { flex: 1 1 140px }
+.sim-nav .link { font-size: 13px }
+.simulation .choices button { max-width: 100%; flex-shrink: 1 }
+.simulation .toggle { border-top: 1px solid var(--border); padding-top: 6px }
+.simulation .toggle span { flex-shrink: 0 }
+.simulation select { font-size: 14px; text-overflow: ellipsis }
+.simulation input[type=range] { padding: 0; margin: 0; accent-color: var(--green); cursor: pointer }
+.sim-divider { border-top: 1px solid var(--border); padding-top: 14px; color: var(--deep) }
+.sim-band { display: grid; align-items: end; grid-template-columns: repeat(3,minmax(0,1fr)) 30px; gap: 5px }
+.sim-band .field { font-size: 12px }
+.sim-band input { padding-inline: 6px }
+.sim-note { padding: 10px 12px; border-radius: 10px; font-size: 13px }
+.sim-warnings { max-height: 130px; overflow: auto }
+.sim-warnings p { color: var(--warn) }
+.sim-upload {
+  position: relative; display: flex; justify-content: center; align-items: center; gap: 9px;
+  min-height: 68px; border: 1px dashed var(--green); background: var(--tint);
+  color: var(--deep); border-radius: 12px; font-size: 14px; overflow: hidden;
+}
+.sim-upload input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer }
+.sim-upload:focus-within { outline: 2px solid var(--green) }
+.simulation textarea { font: 13px/1.6 Consolas, monospace; height: 132px; min-height: 84px; white-space: pre; overflow: auto }
+.sim-library { border-top: 1px solid var(--border); flex-wrap: nowrap }
+.sim-library .link { flex: 1; justify-content: start; text-align: left; overflow-wrap: anywhere }
+.sim-library button:not(.link) { flex-shrink: 0 }
+.sim-buttons button {
+  flex: 1 0 auto; padding: 0 12px; border-radius: 10px; color: var(--deep);
+  background: var(--tint); font-weight: 600; font-size: 14px;
+}
+.sim-buttons .sim-primary { background: var(--green); color: var(--on-green) }
+.sim-axes > .choices { flex: 1 1 auto }
+.sim-axes .choices button { padding-inline: 6px }
+.sim-legend { gap: 5px }
+.sim-legend button {
+  font-size: 12px; border: 1px solid var(--border); border-radius: 10px;
+  padding-inline: 8px; min-height: 34px; background: var(--control);
+}
+.sim-legend button[aria-pressed=false] { text-decoration: line-through; color: var(--muted); opacity: .72 }
+.sim-legend button:disabled { opacity: 1 }
+.sim-legend i { width: 20px; border-top-width: 3px }
+.sim-plot {
+  width: 100%; height: 268px; display: block; touch-action: pan-y; cursor: crosshair;
+  user-select: none; -webkit-user-select: none; overflow: visible;
+}
+.sim-plot text { font-size: 11px; fill: var(--muted) }
+.sim-cursor { border-radius: 12px; color: var(--deep); background: var(--tint); flex-wrap: nowrap; text-align: center; padding-block: 6px }
+.sim-cursor > div { min-width: 0 }
+.sim-table {
+  overflow: auto; max-height: 420px; max-width: 100%; border-radius: 10px;
+  border: 1px solid var(--border); scrollbar-width: thin; overscroll-behavior-inline: contain;
+}
+.sim-table table { border-collapse: separate; border-spacing: 0; white-space: nowrap; text-align: right; font-size: 12px }
+.sim-table :is(td, th) { padding: 9px 8px }
+.sim-table th { position: sticky; background: var(--card); left: 0; z-index: 1; text-align: left }
+.sim-table thead th { top: 0; left: auto; z-index: 2; background: var(--tint) }
+.sim-table thead th:first-child { left: 0; z-index: 3 }
+.sim-table :is(td, th):first-child { box-shadow: 1px 0 var(--border) }
+.sim-table td:nth-child(2) { font-weight: 700 }
+.sim-table .sim-alert-row, .sim-alert-row th { color: var(--danger); background: var(--danger-bg) }
+.sim-table tr:last-child td, .sim-table tbody tr:last-child th { border-bottom: 0 }
+@media (min-width: 710px) {
+  .sim-kpis { grid-template-columns: 1fr 1fr 1.35fr }
+  .sim-safety { grid-column: auto }
+}
+@media (min-width: 900px) {
+  .sim-layout { grid-template-columns: minmax(350px, 36%) minmax(0, 1fr); align-items: start }
+  .sim-layout > .stack:last-child { position: sticky; top: 10px }
+  .sim-kpis .panel { padding: 18px }
+  .sim-kpis h3 { font-size: 14px }
+}
+@media (max-width: 480px) {
+  .sim-axes > .choices { flex-basis: 100% }
+  .sim-kpis .panel { padding: 12px }
+  .sim-nav small { flex-basis: 100% }
+  .sim-nav { row-gap: 0 }
+  .sim-plot { width: calc(100% + 12px); margin-inline: -6px }
+  .sim-table :is(td, th) { padding-inline: 6px }
+}

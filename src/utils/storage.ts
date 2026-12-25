@@ -1,5 +1,6 @@
 import { isTool, type ToolId } from '../data/toolCatalog'
 import type { Precision } from '../engine'
+import type { AntennaTableOptions } from '../engine/powerSimulation'
 
 export interface Settings {
   dark: boolean
@@ -10,6 +11,40 @@ export interface Settings {
 export interface Entry { title: string; time: number; text: string }
 export interface LocalData { settings: Settings; favorites: ToolId[]; history: Entry[] }
 const key = 'emc.toolbox.v1'
+const antennaKey = 'emc.toolbox.custom-antennas.v1'
+
+// Retain the original table and import settings so edits never round-trip through displayed AF.
+export interface CustomAntenna extends AntennaTableOptions {
+  id: string
+  model: string
+  text: string
+  maxPowerW?: number
+}
+
+function isCustomAntenna(value: unknown): value is CustomAntenna {
+  if (!value || typeof value !== 'object') return false
+  const a = value as Partial<CustomAntenna>
+  return typeof a.id === 'string' && a.id.startsWith('custom-') &&
+    typeof a.model === 'string' && !!a.model.trim() && typeof a.text === 'string' && !!a.text.trim() &&
+    (a.maxPowerW === undefined || (Number.isFinite(a.maxPowerW) && a.maxPowerW > 0)) &&
+    (a.valueKind === undefined || a.valueKind === 'af' || a.valueKind === 'gainDbi') &&
+    (a.freqUnit === undefined || ['auto', 'MHz', 'GHz'].includes(a.freqUnit))
+}
+
+export function loadCustomAntennas(): CustomAntenna[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(antennaKey) ?? '[]')
+    return Array.isArray(stored) ? stored.filter(isCustomAntenna) : []
+  } catch { return [] }
+}
+
+export function saveCustomAntennas(items: readonly CustomAntenna[]): boolean {
+  try {
+    if (!items.every(isCustomAntenna)) return false
+    localStorage.setItem(antennaKey, JSON.stringify(items))
+    return true
+  } catch { return false }
+}
 
 function isEntry(item: unknown): item is Entry {
   return !!item && typeof item === 'object' && 'time' in item && typeof item.time === 'number'
