@@ -368,8 +368,11 @@ namespace EmcToolboxLauncher
 
                 context.Response.StatusCode = 200;
                 context.Response.ContentType = GetMimeType(key);
-                context.Response.Headers["Cache-Control"] = key.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-                    ? "no-cache"
+                bool noCache = key.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(key, "sw.js", StringComparison.OrdinalIgnoreCase)
+                    || key.EndsWith(".webmanifest", StringComparison.OrdinalIgnoreCase);
+                context.Response.Headers["Cache-Control"] = noCache
+                    ? "no-store, no-cache, must-revalidate"
                     : "public, max-age=3600";
                 context.Response.ContentLength64 = payload.Length;
                 context.Response.OutputStream.Write(payload, 0, payload.Length);

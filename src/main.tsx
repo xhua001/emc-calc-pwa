@@ -14,14 +14,20 @@ async function enableOffline() {
     return render('当前环境不支持离线缓存，请使用支持 PWA 的浏览器和安全连接。')
   }
   try {
-    await navigator.serviceWorker.register('/sw.js')
+    let refreshing = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return
+      refreshing = true
+      location.reload()
+    })
+    await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     await navigator.serviceWorker.ready
     // sw.js precaches the shell only. Capture Vite's hashed assets on the first visit too.
     const assets = Array.from(document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
       'script[type="module"][src],link[rel="stylesheet"],link[rel="modulepreload"]'
     ), el => el instanceof HTMLScriptElement ? el.src : el.href)
       .filter(url => new URL(url).origin === location.origin)
-    const cache = await caches.open('emc-calc-pwa-v1')
+    const cache = await caches.open('emc-calc-pwa-v2')
     const check = async (url: string) => !!(await cache.match(url))
     await Promise.all(assets.map(async url => { if (!await check(url)) await cache.add(url) }))
     const ready = (await Promise.all(['/', '/index.html', ...assets].map(check))).every(Boolean)

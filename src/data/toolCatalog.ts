@@ -13,6 +13,13 @@ interface Tool {
 }
 
 export const tools = {
+  'power-simulation': {
+    title: 'ISO 11452-2 功放仿真', subtitle: '多频点天线/1m·3m·10m/H·V', icon: ChartSpline, badge: '仿真',
+    keywords: '11452 schwarzbeck 仿真 功放 水平 垂直 csv 1m 3m 10m 喇叭 双锥 对数周期 ALSE 抗扰度 校准 AF 增益 H/V PEP Excel 三段',
+    formula: 'G(dBi) = 20 log₁₀ f(MHz) − AF(dB/m) − 29.7905\nP天线 = (Ed)² / [30 × 10^(G/10) × max(F, 0.1)²]\n自由空间 F = 1，双径模型按极化叠加直射与反射场。\nPCW = P天线 × 10^[(线损 + 附加插损 + 失配损耗)/10]\n80% AM 的 PEP = 3.24 × PCW，GSM PM 峰值保持时 PEP = PCW。\n推荐功放 = PEP × 10^(线性余量/10)',
+    context: 'ISO 11452-2 ALSE，50 Ω 系统。按频点估算前向功率，H/V 可分别导入校准值。1 m 为默认布置，3 m 和 10 m 用于对比。≤800 MHz 采用 1 kHz、80% AM，以上采用 GSM PM（577/4600 μs）。',
+    pitfall: '内置曲线与功率仅供初选。1 m 下约 47.7 MHz 以下处于近场，正式试验须按替代法实测标定。AM 的 5.11 dB 只计一次。功放按含余量的推荐值校核，天线按端口 CW 和 PEP 校核。缺少额定值时无法判定。上电前核对对应序列号证书、巴伦限制与实际驻波。',
+  },
   'basic-units': {
     title: 'EMC 基础单位换算', subtitle: '功率 · 电压 · 电流 · dB', icon: ArrowLeftRight,
     keywords: '107 106.99 108.75 dBm dBW dBV dBμV dBμA mW mA 增益 衰减 阻抗 线性 比值',
@@ -96,13 +103,6 @@ export const tools = {
     formula: 'L₂ = L₁ + N log₁₀(d₁/d₂)\n按 20 dB/dec 从 10 m 换至 3 m，增加约 10.46 dB。',
     context: '远场通常取 20 dB/dec。低频磁场需按适用条款确认 40 dB/dec。简化 10 dB 仅限 3 m 与 10 m。',
     pitfall: '数学外推仅用于预测试评估，正式认证判定须以目标标准规定的实际测试距离限值为准。',
-  },
-  'power-simulation': {
-    title: 'ISO 11452-2 功放仿真', subtitle: '多频点天线/1m·3m·10m/H·V', icon: ChartSpline, badge: '仿真',
-    keywords: '11452 schwarzbeck 仿真 功放 水平 垂直 csv 1m 3m 10m 喇叭 双锥 对数周期 ALSE 抗扰度 校准 AF 增益 H/V PEP Excel 三段',
-    formula: 'G(dBi) = 20 log₁₀ f(MHz) − AF(dB/m) − 29.7905\nP天线 = (Ed)² / [30 × 10^(G/10) × max(F, 0.1)²]\n自由空间 F = 1，双径模型按极化叠加直射与反射场。\nPCW = P天线 × 10^[(线损 + 附加插损 + 失配损耗)/10]\n80% AM 的 PEP = 3.24 × PCW，GSM PM 峰值保持时 PEP = PCW。\n推荐功放 = PEP × 10^(线性余量/10)',
-    context: 'ISO 11452-2 ALSE，50 Ω 系统。按频点估算前向功率，H/V 可分别导入校准值。1 m 为默认布置，3 m 和 10 m 用于对比。≤800 MHz 采用 1 kHz、80% AM，以上采用 GSM PM（577/4600 μs）。',
-    pitfall: '内置曲线与功率仅供初选。1 m 下约 47.7 MHz 以下处于近场，正式试验须按替代法实测标定。AM 的 5.11 dB 只计一次。功放按含余量的推荐值校核，天线按端口 CW 和 PEP 校核。缺少额定值时无法判定。上电前核对对应序列号证书、巴伦限制与实际驻波。',
   },
 } satisfies Record<string, Tool>
 
