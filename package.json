@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:win-exe": "powershell -ExecutionPolicy Bypass -File scripts/build-win-exe.ps1",
+    "build:single-html": "npm run build && node scripts/build-single-html.mjs",
     "android:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {

@@ -9,6 +9,7 @@ function render(offline: string) {
 }
 
 async function enableOffline() {
+  if (location.protocol === 'file:') return render('单文件离线版已就绪，可在本机无网环境使用。')
   if (!import.meta.env.PROD) return render('开发环境未注册离线服务。')
   if (!('serviceWorker' in navigator) || !('caches' in window)) {
     return render('当前环境不支持离线缓存，请使用支持 PWA 的浏览器和安全连接。')
