@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, BookOpen, ChevronDown, Copy, RotateCcw, Save, Star } from 'lucide-react'
+import { useI18n } from '../i18n'
 import { tools, type ToolId } from '../data/toolCatalog'
 
 export type RecordResult = (title: string, text: string, copy: boolean) => void
@@ -9,9 +10,10 @@ export interface FavoriteProps {
 }
 
 export function Favorite({ id, favorites, toggleFavorite }: FavoriteProps & { id: ToolId }) {
+  const { t } = useI18n()
   const active = favorites.includes(id)
   return <button className="icon star" aria-pressed={active}
-    aria-label={(active ? '取消收藏' : '收藏') + tools[id].title} onClick={() => toggleFavorite(id)}>
+    aria-label={(active ? t('取消收藏', 'Unpin ') : t('收藏', 'Pin ')) + t(tools[id].title, tools[id].titleEn)} onClick={() => toggleFavorite(id)}>
     <Star size={20} fill={active ? 'currentColor' : 'none'}/>
   </button>
 }
@@ -19,6 +21,7 @@ export function Favorite({ id, favorites, toggleFavorite }: FavoriteProps & { id
 export function RecordPanel({ title, record, children }: {
   title: string; record: RecordResult; children: ReactNode
 }) {
+  const { t } = useI18n()
   const body = useRef<HTMLDivElement>(null)
   const [revision, setRevision] = useState(0)
   function submit(copy: boolean) {
@@ -32,14 +35,15 @@ export function RecordPanel({ title, record, children }: {
     // Only the active form is mounted. Read its labeled values in display order.
     const lines = Array.from(container.querySelectorAll<HTMLElement>('[data-record]'), el => el.dataset.record)
       .filter((line, i, all) => !line?.startsWith('【') || (all[i + 1] && !all[i + 1]?.startsWith('【')))
-    record(title, [title, ...lines].join('\n'), copy)
+    const summary = container.querySelector<HTMLElement>('[data-summary]')?.dataset.summary
+    record(title, [title, ...(summary ? [summary] : lines)].join('\n'), copy)
   }
   return <>
     <div ref={body} key={revision} className="stack">{children}</div>
     <div className="actions">
-      <button className="primary" onClick={() => submit(true)}><Copy size={17}/>复制结果</button>
-      <button onClick={() => submit(false)}><Save size={17}/>保存</button>
-      <button onClick={() => { setRevision(r => r + 1); window.scrollTo(0, 0) }}><RotateCcw size={17}/>重置</button>
+      <button className="primary" onClick={() => submit(true)}><Copy size={17}/>{t('复制结果', 'Copy results')}</button>
+      <button onClick={() => submit(false)}><Save size={17}/>{t('保存', 'Save')}</button>
+      <button onClick={() => { setRevision(r => r + 1); window.scrollTo(0, 0) }}><RotateCcw size={17}/>{t('重置', 'Reset')}</button>
     </div>
   </>
 }
@@ -47,18 +51,20 @@ export function RecordPanel({ title, record, children }: {
 export function CalculatorShell({ id, back, record, children, ...favorite }: FavoriteProps & {
   id: ToolId; back: () => void; record: RecordResult; children: ReactNode
 }) {
+  const { t } = useI18n()
   const tool = tools[id]
+  const title = t(tool.title, tool.titleEn)
   return <>
     <div className="calc-head">
-      <button className="icon" aria-label="返回" onClick={back}><ArrowLeft/></button>
-      <h1>{tool.title}</h1><Favorite id={id} {...favorite}/>
+      <button className="icon" aria-label={t('返回', 'Back')} onClick={back}><ArrowLeft/></button>
+      <h1>{title}</h1><Favorite id={id} {...favorite}/>
     </div>
-    <RecordPanel title={tool.title} record={record}>{children}</RecordPanel>
+    <RecordPanel title={title} record={record}>{children}</RecordPanel>
     <details className="panel formulas">
-      <summary><BookOpen size={19}/>公式原理与工程避坑<ChevronDown size={18}/></summary>
-      <p className="equation">{tool.formula}</p>
-      <h3>适用条件</h3><p>{tool.context}</p>
-      <h3>工程避坑</h3><p>{tool.pitfall}</p>
+      <summary><BookOpen size={19}/>{t('公式原理与工程避坑', 'Formulas & practical notes')}<ChevronDown size={18}/></summary>
+      <p className="equation">{t(tool.formula, tool.formulaEn)}</p>
+      <h3>{t('适用条件', 'When to use')}</h3><p>{t(tool.context, tool.contextEn)}</p>
+      <h3>{t('工程避坑', 'Common pitfalls')}</h3><p>{t(tool.pitfall, tool.pitfallEn)}</p>
     </details>
   </>
 }

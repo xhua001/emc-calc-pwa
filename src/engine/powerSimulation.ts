@@ -2,6 +2,7 @@ import {
   AF_OFFSET_CORRECTION_DB, ISO_11452_2_DEFAULT_KIT, ISO_GSM_PULSE,
 } from '../data/schwarzbeckAntennas'
 import type { CableName } from '../data/rfReference'
+import type { FieldProbeSpec } from '../data/fieldProbes'
 import { antennaParameters } from './antenna'
 import { DEFAULT_MARGIN_DB, finite, nonNegative, positive, SPEED_OF_LIGHT } from './constants'
 import { immunityField, type Modulation } from './immunityModulation'
@@ -163,10 +164,15 @@ function sample(points: readonly AntennaPoint[], freqMHz: number, mode: Interpol
   return validPoint(point) ? point : null
 }
 
-export function interpolateCurve(points: readonly AntennaPoint[], freqMHz: number, mode: InterpolationMode = 'log') {
-  if (!positive(freqMHz) || (mode !== 'log' && mode !== 'linear')) return null
+// 雷达扫频共用一次校验和排序，禁止在证书频段外外推。
+export function createCurveSampler(points: readonly AntennaPoint[], mode: InterpolationMode = 'log') {
+  if (mode !== 'log' && mode !== 'linear') return null
   const sorted = sortedCurve(points)
-  return sorted && sample(sorted, freqMHz, mode)
+  return sorted && ((freqMHz: number) => positive(freqMHz) ? sample(sorted, freqMHz, mode) : null)
+}
+
+export function interpolateCurve(points: readonly AntennaPoint[], freqMHz: number, mode: InterpolationMode = 'log') {
+  return createCurveSampler(points, mode)?.(freqMHz) ?? null
 }
 
 interface Band { minMHz: number; maxMHz: number }
@@ -239,6 +245,7 @@ export function groundReflectionFactor(
 export type SimulationModulation = 'CW' | 'AM80' | 'ISO_AUTO' | 'ISO_PM' | 'CUSTOM'
 export interface TargetFieldSegment extends Band { targetFieldVPerM: number }
 export interface PaSegment extends Band { ratedPowerW: number }
+export type SimulationProbe = Pick<FieldProbeSpec, 'model' | 'minMHz' | 'maxMHz' | 'minVPerM' | 'maxVPerM'>
 
 export interface PowerSimulationConfig {
   /** points 和 segments 二选一，均省略时使用 ISO 三段套装。 */
@@ -260,6 +267,7 @@ export interface PowerSimulationConfig {
   cable?: { name: CableName; lengthM: number }
   includeVswr?: boolean
   paEnvelope?: readonly PaSegment[]
+  fieldProbe?: SimulationProbe
 }
 
 export interface SimulationPoint {
@@ -290,6 +298,10 @@ export interface SimulationPoint {
   antennaPepW: number
   antennaMaxPowerW: number | null
   antennaPowerExceeded: boolean
+  peakFieldVPerM?: number
+  probeFreqOutOfRange?: boolean
+  probeFieldOutOfRange?: boolean
+  probeExceeded?: boolean
 }
 
 export interface SimulationSeries {
@@ -310,6 +322,9 @@ export interface SimulationSummary {
   maxPaDeficitDb: number
   maxPaDeficitW: number
   antennaPowerExceededCount: number
+  probeFreqExceededCount: number
+  probeFieldExceededCount: number
+  probeMaxPeakFieldVPerM: number | null
   /** 全部序列中近场覆盖最广的上限，即最短距离的分界点。 */
   nearFieldUpperMHz: number
 }
@@ -324,6 +339,7 @@ export interface PowerSimulationResult {
     marginDb: number
     modulation: SimulationModulation
     includeVswr: boolean
+    fieldProbe?: SimulationProbe
   }
   series: SimulationSeries[]
   spliceFreqsMHz: number[]
@@ -358,11 +374,12 @@ function bandAt<T extends Band>(bands: readonly T[], f: number) {
   return null
 }
 
-function summarize(series: SimulationSeries[]): SimulationSummary {
+function summarize(series: SimulationSeries[], probeEnabled: boolean): SimulationSummary {
   const { distanceM, polarization, points } = series[0]
   const summary: SimulationSummary = {
     worst: { ...points[0], distanceM, polarization }, worstH: null, worstV: null,
     paExceededCount: 0, maxPaDeficitDb: 0, maxPaDeficitW: 0, antennaPowerExceededCount: 0,
+    probeFreqExceededCount: 0, probeFieldExceededCount: 0, probeMaxPeakFieldVPerM: null,
     nearFieldUpperMHz: 0,
   }
   for (const s of series) {
@@ -381,6 +398,11 @@ function summarize(series: SimulationSeries[]): SimulationSummary {
         summary.maxPaDeficitDb = Math.max(summary.maxPaDeficitDb, -p.paMarginDb)
       }
       if (p.antennaPowerExceeded) summary.antennaPowerExceededCount++
+      if (p.probeFreqOutOfRange) summary.probeFreqExceededCount++
+      if (p.probeFieldOutOfRange) summary.probeFieldExceededCount++
+      if (probeEnabled && p.peakFieldVPerM !== undefined) {
+        summary.probeMaxPeakFieldVPerM = Math.max(summary.probeMaxPeakFieldVPerM ?? 0, p.peakFieldVPerM)
+      }
     }
   }
   return summary
@@ -393,8 +415,11 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
     distancesM = [1], polarizations = ['H', 'V'], antennaHeightM = 1, dutHeightM = 1, rho = 0,
     targetFieldVPerM = 100, targetFieldSegments = [], modulation = 'ISO_AUTO', customModulation,
     extraLossDb = 1.5, marginDb = DEFAULT_MARGIN_DB, cable, includeVswr = true, paEnvelope = [],
-    interpolation = 'log',
+    interpolation = 'log', fieldProbe,
   } = config
+  if (fieldProbe !== undefined && (!validBand(fieldProbe) || typeof fieldProbe.model !== 'string' ||
+      !fieldProbe.model.trim() || !nonNegative(fieldProbe.minVPerM) || !positive(fieldProbe.maxVPerM) ||
+      fieldProbe.minVPerM > fieldProbe.maxVPerM)) return null
   if (!Array.isArray(distancesM) || !distancesM.length || new Set(distancesM).size !== distancesM.length ||
       !Array.isArray(polarizations) || !polarizations.length || new Set(polarizations).size !== polarizations.length ||
       !nonNegative(antennaHeightM, dutHeightM, rho, extraLossDb, marginDb) || rho > 1 ||
@@ -410,7 +435,13 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
     : { points: sortedCurve(config.points), spliceFreqsMHz: [], warnings: [] }
   if (!source?.points) return null
   const warnings = new Set(source.warnings)
-  const conditions = { distancesM: [...distancesM], antennaHeightM, dutHeightM, rho, extraLossDb, marginDb, modulation, includeVswr }
+  const conditions: PowerSimulationResult['conditions'] = {
+    distancesM: [...distancesM], antennaHeightM, dutHeightM, rho, extraLossDb, marginDb, modulation, includeVswr,
+  }
+  if (fieldProbe) {
+    const { model, minMHz, maxMHz, minVPerM, maxVPerM } = fieldProbe
+    conditions.fieldProbe = { model, minMHz, maxMHz, minVPerM, maxVPerM }
+  }
   const series: SimulationSeries[] = []
   for (const distanceM of distancesM) {
     if (!positive(distanceM)) return null
@@ -431,6 +462,16 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
     const mismatch = includeVswr && p.vswr !== undefined ? vswr('vswr', p.vswr)?.mismatchLossDb : 0
     if (field === undefined || !mod || !wave || loss === undefined || mismatch == null) return null
     const totalLossDb = extraLossDb + loss + mismatch
+    const peakFieldVPerM = mod.type === 'AM' ? field * (1 + mod.depthPercent / 100) : field
+    if (!positive(peakFieldVPerM)) return null
+    const probeFreqOutOfRange = !!fieldProbe && (freqMHz < fieldProbe.minMHz || freqMHz > fieldProbe.maxMHz)
+    const probeFieldOutOfRange = !!fieldProbe && (field < fieldProbe.minVPerM || peakFieldVPerM > fieldProbe.maxVPerM)
+    if (probeFreqOutOfRange && fieldProbe) {
+      warnings.add(fieldProbe.model + ' 超出探头标称频段 / Outside probe band ' + fieldProbe.minMHz + '–' + fieldProbe.maxMHz + ' MHz')
+    }
+    if (probeFieldOutOfRange && fieldProbe) {
+      warnings.add(fieldProbe.model + ' 目标或峰值超出探头量程 / Outside probe range ' + fieldProbe.minVPerM + '–' + fieldProbe.maxVPerM + ' V/m')
+    }
     const paRatedW = bandAt(paEnvelope, freqMHz)?.ratedPowerW ?? null
     const antennaMaxPowerW = p.maxPowerW ?? null
     if (paEnvelope.length && paRatedW === null) warnings.add('部分频点未配置功放额定功率，未校核功放。')
@@ -463,11 +504,13 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
         recommendedPaW: power.recommendedW, recommendedPaDbm: power.recommendedDbm,
         paRatedW, paMarginDb, paExceeded: paRatedW !== null && power.recommendedW > paRatedW,
         antennaCwW: power.inputW, antennaPepW, antennaMaxPowerW,
+        peakFieldVPerM, probeFreqOutOfRange, probeFieldOutOfRange,
+        probeExceeded: probeFreqOutOfRange || probeFieldOutOfRange,
         antennaPowerExceeded: antennaMaxPowerW !== null && Math.max(power.inputW, antennaPepW) > antennaMaxPowerW,
       })
     }
   }
-  return { conditions, series, summary: summarize(series), spliceFreqsMHz: source.spliceFreqsMHz, warnings: [...warnings] }
+  return { conditions, series, summary: summarize(series, !!fieldProbe), spliceFreqsMHz: source.spliceFreqsMHz, warnings: [...warnings] }
 }
 
 const csvColumns = [
@@ -478,32 +521,49 @@ const csvColumns = [
   'antennaCwW', 'antennaPepW', 'antennaMaxPowerW', 'antennaPowerExceeded',
 ] as const satisfies readonly (keyof SimulationPoint)[]
 
-function csvCell(value: string | number | boolean | null) {
+const probeColumns = ['peakFieldVPerM', 'probeFreqOutOfRange', 'probeFieldOutOfRange', 'probeExceeded'] as const
+// 保留 V2 报表下游使用的三个校核字段标识。
+const zhHeaders = [
+  '距离(m)', '极化', '频率(MHz)', '天线型号', '天线系数(dB/m)', '增益(dBi)', '总损耗(dB)', '目标场强(V/m)',
+  '地面因子', '原始地面因子', '深波谷', '近场', '近场界限(m)', '调制', '占空比(%)',
+  '连续波功率(W)', '连续波功率(dBm)', '平均功率(W)', '峰值包络功率(W)', '峰值包络功率(dBm)',
+  '建议功放(W)', '建议功放(dBm)', '功放额定(W)', '功放余量(dB) paMarginDb', 'paExceeded 功放超限',
+  '天线连续波(W)', '天线峰值(W)', '天线限值(W)', '天线超限 antennaPowerExceeded',
+  '峰值场强(V/m)', '探头超频段', '探头超量程', '探头超限', '探头型号',
+]
+
+export function csvCell(value: string | number | boolean | null) {
+  if (typeof value === 'number' && !finite(value)) return null
   if (value === null) return ''
   if (typeof value !== 'string') return String(value)
   const safe = /^\s*[=+\-@]/.test(value) ? "'" + value : value
   return /[",\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe
 }
 
-export function exportSimulationCsv(result: PowerSimulationResult) {
+export function exportSimulationCsv(result: PowerSimulationResult, lang: 'zh' | 'en' = 'zh') {
+  if (lang !== 'zh' && lang !== 'en') return null
   if (!result?.conditions || !Array.isArray(result.series) || !result.series.length ||
-      !Array.isArray(result.warnings)) return null
+      !Array.isArray(result.warnings) || result.warnings.some(w => typeof w !== 'string')) return null
   const c = result.conditions
   if (!Array.isArray(c.distancesM) || !c.distancesM.every(d => positive(d)) ||
       !finite(c.antennaHeightM, c.dutHeightM, c.rho, c.extraLossDb, c.marginDb)) return null
   const lines = [
     '# ISO 11452-2 ALSE | d=' + c.distancesM.join('/') + ' m | ht=' + c.antennaHeightM +
       ' m | hr=' + c.dutHeightM + ' m | rho=' + c.rho,
-    '# 调制=' + c.modulation + ' | 附加损耗=' + c.extraLossDb + ' dB | 余量=' + c.marginDb +
-      ' dB | 计入失配=' + c.includeVswr,
-    ...result.warnings.map(w => csvCell('# ' + w)),
-    ['distanceM', 'polarization', ...csvColumns].join(','),
+    lang === 'zh' ? '# 调制=' + c.modulation + ' | 附加损耗=' + c.extraLossDb + ' dB | 余量=' + c.marginDb +
+      ' dB | 计入失配=' + c.includeVswr :
+      '# Modulation=' + c.modulation + ' | Extra loss=' + c.extraLossDb + ' dB | Margin=' + c.marginDb +
+      ' dB | Mismatch=' + c.includeVswr,
+    ...result.warnings.map(w => '# ' + csvCell(w.replace(/[\r\n]+/g, ' '))),
+    (lang === 'zh' ? zhHeaders : ['distanceM', 'polarization', ...csvColumns, ...probeColumns, 'probeModel']).join(','),
   ]
   for (const s of result.series) {
     if (!s || !positive(s.distanceM) || !Array.isArray(s.points) || !s.points.length) return null
     for (const p of s.points) {
       if (!p) return null
-      const cells = [s.distanceM, s.polarization, ...csvColumns.map(key => p[key])]
+      const cells = [s.distanceM, s.polarization, ...csvColumns.map(key => p[key]),
+        ...probeColumns.map(key => key !== 'peakFieldVPerM' && !c.fieldProbe ? null : p[key] ?? null),
+        c.fieldProbe?.model ?? null]
       if (cells.some(v => v === undefined || (typeof v === 'number' && !finite(v)))) return null
       lines.push(cells.map(csvCell).join(','))
     }

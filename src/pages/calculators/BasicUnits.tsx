@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n'
 import { useState } from 'react'
 import { basicUnits, cascadeGain, dbRatios, type BasicUnit, type RatioUnit } from '../../engine'
 import { Choices, ErrorHint, FormulaField, Panel, Results, numberOf, useImpedance, useLinked, useSettings } from '../../components/FormulaField'
@@ -9,6 +10,7 @@ function QuickPair({ input, result }: {
   input: ReturnType<typeof useLinked<BasicUnit>>
   result: ReturnType<typeof basicUnits>
 }) {
+  const { t } = useI18n()
   const [pair, setPair] = useState<BasicUnit[]>(['dBm', 'dBuV'])
   function choose(index: number, unit: BasicUnit) {
     setPair(pair.map((current, i) => i === index ? unit : current === unit ? pair[index] : current))
@@ -19,7 +21,7 @@ function QuickPair({ input, result }: {
       const active = input.key === unit
       const name = unitLabel(unit)
       return <div className="unit-pair" key={index}>
-        <select aria-label={index ? '右侧单位' : '左侧单位'} value={unit}
+        <select aria-label={index ? t('右侧单位', 'Right unit') : t('左侧单位', 'Left unit')} value={unit}
           disabled={!result && active} onChange={e => choose(index, e.target.value as BasicUnit)}>
           {units.map(u => <option key={u} value={u}>{unitLabel(u)}</option>)}
         </select>
@@ -27,13 +29,14 @@ function QuickPair({ input, result }: {
       </div>
     })}</div>
     {!pair.includes(input.key) && <button className="link" onClick={() => choose(0, input.key)}
-      data-record={'原始输入 = ' + input.raw + ' ' + unitLabel(input.key)}>
-      恢复原始输入 {input.raw} {unitLabel(input.key)}
+      data-record={t('原始输入 = ', 'Original input = ') + input.raw + ' ' + unitLabel(input.key)}>
+      {t('恢复原始输入', 'Restore input')} {input.raw} {unitLabel(input.key)}
     </button>}
   </>
 }
 
 export function Units({ compact = false }) {
+  const { t } = useI18n()
   const z = useImpedance(useSettings().impedance)
   const input = useLinked<BasicUnit>('dBm', 0)
   const r = basicUnits(input.key, input.value, z.ohms)
@@ -41,9 +44,9 @@ export function Units({ compact = false }) {
     return <div className="grid">{groupUnits.map(u => input.field(u, unitLabel(u), r?.[u]))}</div>
   }
   return <>
-    <Panel title={compact ? '电平换算' : '系统阻抗与功率'}>
+    <Panel title={compact ? t('电平换算', 'Level conversion') : t('系统阻抗与功率', 'Impedance and power')}>
       {z.control}
-      {!r && <ErrorHint>阻抗和线性量须大于零，对数单位可填负数。请检查数值范围。</ErrorHint>}
+      {!r && <ErrorHint>{t('阻抗和线性量须大于零，对数单位可填负数。请检查数值范围。', 'Impedance and linear values must be positive. Logarithmic units can be negative. Check the range.')}</ErrorHint>}
       {compact ? <QuickPair input={input} result={r}/> : group('dBm', 'W', 'mW', 'uW', 'dBW')}
     </Panel>
     {!compact && <>
@@ -54,11 +57,12 @@ export function Units({ compact = false }) {
 }
 
 export function Ratios() {
+  const { t } = useI18n()
   const input = useLinked<RatioUnit>('dB', 6)
   const r = dbRatios(input.key, input.value)
-  return <Panel title="dB 与线性比值">
-    <div className="grid thirds">{input.fields([['dB', '增益 dB'], ['powerRatio', '功率比'], ['amplitudeRatio', '幅度比']], r)}</div>
-    {!r && <ErrorHint>请填写有效增益，线性比值须大于零。</ErrorHint>}
+  return <Panel title={t('dB 与线性比值', 'dB and linear ratios')}>
+    <div className="grid thirds">{input.fields([['dB', t('增益 dB', 'Gain dB')], ['powerRatio', t('功率比', 'Power')], ['amplitudeRatio', t('幅度比', 'Amplitude')]], r)}</div>
+    {!r && <ErrorHint>{t('请填写有效增益，线性比值须大于零。', 'Enter a valid gain and positive linear ratios.')}</ErrorHint>}
   </Panel>
 }
 

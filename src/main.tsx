@@ -27,7 +27,7 @@ async function enableOffline() {
       'script[type="module"][src],link[rel="stylesheet"],link[rel="modulepreload"]'
     ), el => el instanceof HTMLScriptElement ? el.src : el.href)
       .filter(url => new URL(url).origin === location.origin)
-    const cache = await caches.open('emc-calc-pwa-v2')
+    const cache = await caches.open('emc-calc-pwa-v3')
     const check = async (url: string) => !!(await cache.match(url))
     await Promise.all(assets.map(async url => { if (!await check(url)) await cache.add(url) }))
     const ready = (await Promise.all(['/', '/index.html', ...assets].map(check))).every(Boolean)

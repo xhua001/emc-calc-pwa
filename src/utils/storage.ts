@@ -1,8 +1,11 @@
 import { isTool, type ToolId } from '../data/toolCatalog'
 import type { Precision } from '../engine'
 import type { AntennaTableOptions } from '../engine/powerSimulation'
+import { parseLimsParams } from './limsBridge'
+import type { Lang } from '../i18n'
 
 export interface Settings {
+  lang: Lang
   dark: boolean
   digits: Precision
   scientific: boolean
@@ -59,6 +62,7 @@ export function loadData(): LocalData {
   const settings = data?.settings
   return {
     settings: {
+      lang: parseLimsParams().lang ?? (settings?.lang === 'en' ? 'en' : 'zh'),
       digits: settings?.digits === 3 || settings?.digits === 4 ? settings.digits : 2,
       dark: settings?.dark === true,
       scientific: settings?.scientific === true,

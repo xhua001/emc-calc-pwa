@@ -449,7 +449,7 @@ namespace EmcToolboxLauncher
             Directory.CreateDirectory(profileDir);
 
             return string.Format(
-                "--app={0} --user-data-dir=\"{1}\" --window-size=480,860 --new-window --no-proxy-server --disable-background-mode --no-first-run --no-default-browser-check",
+                "--app={0} --user-data-dir=\"{1}\" --window-size=1320,840 --new-window --no-proxy-server --disable-background-mode --no-first-run --no-default-browser-check",
                 url,
                 profileDir
             );

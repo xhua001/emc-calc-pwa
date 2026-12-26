@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, useEffect, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useI18n } from '../i18n'
 import { basicUnits } from '../engine/basicUnits'
 import type { PaSegment, PowerSimulationResult, SimulationPoint, SimulationSeries } from '../engine/powerSimulation'
 import { Choices, Panel, useDisplay } from './FormulaField'
@@ -23,30 +24,41 @@ export interface DetailRow {
   point: SimulationPoint
 }
 
-export function PowerDetails({ rows, selected = false }: { rows: DetailRow[]; selected?: boolean }) {
+function probeLabel(p: SimulationPoint, t: ReturnType<typeof useI18n>['t']) {
+  return [p.probeFreqOutOfRange && t('探头超频段', 'Probe outside band'),
+    p.probeFieldOutOfRange && t('探头超量程', 'Probe outside field range')].filter(Boolean).join(' · ')
+}
+
+export function PowerDetails({ rows, selected = false, probeEnabled = false }: {
+  rows: DetailRow[]; selected?: boolean; probeEnabled?: boolean
+}) {
+  const { t } = useI18n()
   const fmt = useDisplay()
-  return <div className="sim-table" tabIndex={0} role="region" aria-label={selected ? '光标频点明细' : '功率仿真明细'}>
+  return <div className="sim-table" tabIndex={0} role="region" aria-label={selected ? t('光标频点明细', 'Selected frequency details') : t('功率仿真明细', 'Power simulation details')}>
     <table>
       <thead><tr>
-        <th>{selected ? '距离 / 极化' : 'MHz · 距离 / 极化'}</th>
-        <th>推荐 W</th><th>功放余量 dB</th><th>CW W</th><th>PEP W</th>
-        <th>AF dB/m</th><th>增益 dBi</th><th>总线损 dB</th>
-        <th>功放额定 W</th><th>天线 CW W</th><th>天线 PEP W</th><th>耐受 W</th>
-        <th>校核 / 提示</th><th>场强 V/m</th><th>调制</th><th>天线型号</th>
+        <th>{selected ? t('距离 / 极化', 'Distance / Pol.') : t('MHz · 距离 / 极化', 'MHz · Distance / Pol.')}</th>
+        <th>{t('推荐 W', 'Recommended W')}</th><th>{t('探头校核', 'Probe check')}</th><th>{t('峰值场强 V/m', 'Peak field V/m')}</th>
+        <th>{t('功放余量 dB', 'PA margin dB')}</th><th>CW W</th><th>PEP W</th>
+        <th>AF dB/m</th><th>{t('增益 dBi', 'Gain dBi')}</th><th>{t('总线损 dB', 'Total loss dB')}</th>
+        <th>{t('功放额定 W', 'Rated PA W')}</th><th>{t('天线 CW W', 'Antenna CW W')}</th><th>{t('天线 PEP W', 'Antenna PEP W')}</th><th>{t('耐受 W', 'Limit W')}</th>
+        <th>{t('校核 / 提示', 'Checks / Notes')}</th><th>{t('场强 V/m', 'Target V/m')}</th><th>{t('调制', 'Modulation')}</th><th>{t('天线型号', 'Antenna')}</th>
       </tr></thead>
       <tbody>{rows.map(({ series: s, point: p }) => {
         const notes = [
-          p.paExceeded ? '功放超限' : p.paRatedW === null && '功放未校核',
-          p.antennaPowerExceeded ? '天线超限' : p.antennaMaxPowerW === null && '天线未校核',
-          p.isNearField && '近场', p.isDeepNull && '深波谷',
+          p.paExceeded ? t('功放超限', 'PA overload') : p.paRatedW === null && t('功放未校核', 'PA unchecked'),
+          p.antennaPowerExceeded ? t('天线超限', 'Antenna overload') : p.antennaMaxPowerW === null && t('天线未校核', 'Antenna unchecked'),
+          p.isNearField && t('近场', 'Near field'), p.isDeepNull && t('深波谷', 'Deep null'),
         ].filter(Boolean)
-        return <tr key={seriesKey(s) + '/' + p.freqMHz} className={p.paExceeded || p.antennaPowerExceeded ? 'sim-alert-row' : ''}>
+        return <tr key={seriesKey(s) + '/' + p.freqMHz} className={p.paExceeded || p.antennaPowerExceeded || p.probeExceeded ? 'sim-alert-row' : ''}>
           <th scope="row">{!selected && p.freqMHz + ' · '}{seriesKey(s)}</th>
-          <td>{fmt(p.recommendedPaW)}</td><td>{fmt(p.paMarginDb)}</td>
+          <td>{fmt(p.recommendedPaW)}</td>
+          <td>{probeLabel(p, t) || (probeEnabled ? t('合规', 'Pass') : t('未启用', 'Off'))}</td>
+          <td>{fmt(p.peakFieldVPerM)}</td><td>{fmt(p.paMarginDb)}</td>
           <td>{fmt(p.cwPowerW)}</td><td>{fmt(p.pepPowerW)}</td>
           <td>{fmt(p.afDbPerM)}</td><td>{fmt(p.gainDbi)}</td><td>{fmt(p.totalLossDb)}</td>
           <td>{fmt(p.paRatedW)}</td><td>{fmt(p.antennaCwW)}</td><td>{fmt(p.antennaPepW)}</td>
-          <td>{fmt(p.antennaMaxPowerW)}</td><td>{notes.join(' · ') || '参考值内'}</td>
+          <td>{fmt(p.antennaMaxPowerW)}</td><td>{notes.join(' · ') || (p.probeExceeded ? probeLabel(p, t) : t('参考值内', 'Within limits'))}</td>
           <td>{fmt(p.targetFieldVPerM)}</td><td>{p.modulation}</td><td>{p.antennaModel}</td>
         </tr>
       })}</tbody>
@@ -59,7 +71,7 @@ interface ChartProps {
   envelope: PaSegment[]
 }
 
-const left = 53, top = 45, bottom = 234, height = 268
+const left = 53, top = 45, bottom = 222, height = 268
 
 function geometry({ result, envelope }: ChartProps, width: number, logX: boolean, scale: Scale, metric: Metric) {
   const samples = result.series[0].points
@@ -145,6 +157,9 @@ function nearest(xs: number[], x: number) {
 }
 
 export function PowerSimChart({ result, envelope }: ChartProps) {
+  const { t } = useI18n()
+  const fmt = useDisplay()
+  const probe = result.conditions.fieldProbe
   const [logX, setLogX] = useState(true)
   const [scale, setScale] = useState<Scale>('log')
   const [metric, setMetric] = useState<Metric>('recommended')
@@ -181,30 +196,30 @@ export function PowerSimChart({ result, envelope }: ChartProps) {
     return <button aria-pressed={shown(id)} onClick={() => toggle(id)}>{title}</button>
   }
   const visible = g.curves.filter(c => shown(c.id))
-  return <Panel title="频响功率曲线" aside={<small>{samples.length} 个频点</small>}>
-    <Choices<Metric> label="曲线指标" value={metric} onChange={setMetric}
-      options={[[ 'recommended','推荐功放'], ['pep','调制峰值 PEP'], ['cw','CW 功率']]}/>
+  return <Panel title={t('频响功率曲线', 'Power vs frequency')} aside={<small>{samples.length} {t('个频点', 'samples')}</small>}>
+    <Choices<Metric> label={t('曲线指标', 'Metric')} value={metric} onChange={setMetric}
+      options={[[ 'recommended',t('推荐功放', 'Recommended PA')], ['pep',t('调制峰值 PEP', 'Peak envelope (PEP)')], ['cw',t('CW 功率', 'CW power')]]}/>
     <div className="sim-axes">
-      <Choices label="频率轴" value={logX ? 'log' : 'linear'} onChange={v => setLogX(v === 'log')}
-        options={[['log','对数 Log'], ['linear','线性']]}/>
-      <Choices<Scale> label="功率轴" value={scale} onChange={setScale}
-        options={[[ 'log','W 对数'], ['linear','W 线性'], ['dbm','dBm']]}/>
+      <Choices label={t('频率轴', 'Frequency axis')} value={logX ? 'log' : 'linear'} onChange={v => setLogX(v === 'log')}
+        options={[['log',t('对数 Log', 'Log')], ['linear',t('线性', 'Linear')]]}/>
+      <Choices<Scale> label={t('功率轴', 'Power axis')} value={scale} onChange={setScale}
+        options={[[ 'log',t('W 对数', 'Log W')], ['linear',t('W 线性', 'Linear W')], ['dbm','dBm']]}/>
     </div>
-    <div className="sim-legend" role="group" aria-label="显示曲线与标记">
+    <div className="sim-legend" role="group" aria-label={t('显示曲线与标记', 'Show curves and markers')}>
       {g.curves.map(({ id, s }) => <button key={id} aria-pressed={shown(id)}
         disabled={shown(id) && visible.length === 1} onClick={() => toggle(id)}>
         <i style={{ borderColor: color(s.distanceM), borderTopStyle: s.polarization === 'H' ? 'solid' : 'dashed' }}/>{id}
       </button>)}
-      {!!envelope.length && overlay('pa', '功放红线')}
-      {!!result.spliceFreqsMHz.length && overlay('cut', '换天线')}
-      {near && overlay('near', '近场阴影')}
+      {!!envelope.length && overlay('pa', t('功放红线', 'PA rating'))}
+      {!!result.spliceFreqsMHz.length && overlay('cut', t('换天线', 'Crossovers'))}
+      {near && overlay('near', t('近场阴影', 'Near field'))}
     </div>
     <svg ref={svg} className="sim-plot" viewBox={'0 0 ' + width + ' ' + height} preserveAspectRatio="none"
-      role="img" aria-label="功率随频率变化，横轴 MHz，水平实线，垂直虚线"
+      role="img" aria-label={t('功率随频率变化，横轴 MHz，水平实线，垂直虚线', 'Power vs frequency in MHz. Solid horizontal polarization, dashed vertical polarization.')}
       onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); inspect(e) }} onPointerMove={inspect}>
       {near && shown('near') && <rect x={left} y={top} height={bottom - top}
         width={(near.nearFieldUpperMHz >= g.high ? g.right : g.x(near.nearFieldUpperMHz)) - left} fill="#fbbf24" opacity=".19"/>}
-      <text x={left - 8} y={16} textAnchor="end">{scale === 'dbm' ? 'dBm' : 'W'}</text>
+      <text x={0} y={16}>{t('功率', 'Power')} · {scale === 'dbm' ? 'dBm' : 'W'}</text>
       {g.gridY.map(t => <g key={t.pos}>
         <path d={'M' + left + ' ' + t.pos + 'H' + g.right} stroke="var(--border)"/>
         <text x={left - 7} y={t.pos + 4} textAnchor="end">{t.text}</text>
@@ -213,10 +228,10 @@ export function PowerSimChart({ result, envelope }: ChartProps) {
         <path d={'M' + t.pos + ' ' + top + 'V' + bottom} stroke="var(--border)" strokeDasharray="2 4"/>
         <text x={t.pos} y={bottom + 19} textAnchor={t.pos === g.right ? 'end' : t.pos === left ? 'start' : 'middle'}>{t.text}</text>
       </g>)}
-      <text x={left - 8} y={bottom + 19} textAnchor="end">MHz</text>
+      <text x={(left + g.right) / 2} y={bottom + 39} textAnchor="middle">{t('频率', 'Frequency')} · MHz</text>
       {shown('cut') && result.spliceFreqsMHz.map((f, i) => <g key={i}>
         <path d={'M' + g.x(f) + ' ' + top + 'V' + bottom} stroke="var(--muted)" strokeDasharray="4 3"/>
-        <text x={Math.max(left + 32, Math.min(g.right - 30, g.x(f)))} y={15 + i * 17} textAnchor="middle">{label(f)}</text>
+        <text x={Math.max(left + (i === 0 ? 32 : 61), Math.min(g.right - 30, g.x(f)))} y={i === 0 ? 32 : 15} textAnchor="middle">{label(f)}</text>
       </g>)}
       {visible.map(({ id, s, path, ys, dots }) => <g key={id} fill={color(s.distanceM)}>
         <path d={path} fill="none" stroke={color(s.distanceM)} strokeWidth={s.polarization === 'H' ? 2 : 2.6}
@@ -232,14 +247,22 @@ export function PowerSimChart({ result, envelope }: ChartProps) {
       {visible.map(c => <circle key={c.id} cx={g.xs[index]} cy={c.ys[index]} r="4"
         fill={color(c.s.distanceM)} stroke="var(--card)" strokeWidth="1.5"/>)}
     </svg>
-    <p>H 实线，V 虚线。相同结果会重合。{near && shown('near') && '浅黄区 < ' + near.nearFieldUpperMHz.toFixed(1) + ' MHz @ 1 m。'}
-      {!!envelope.length && shown('pa') && '红色虚线为功放额定值，底部红标按全部推荐功率判定超限。'}</p>
+    <p>{t('H 实线，V 虚线。相同结果会重合。', 'Solid H, dashed V. Identical curves overlap. ')}
+      {near && shown('near') && t('浅黄区 ', 'Shaded region ') + '< ' + near.nearFieldUpperMHz.toFixed(1) + ' MHz @ 1 m. '}
+      {!!envelope.length && shown('pa') && t('红色虚线为功放额定值，底部红标按全部推荐功率判定超限。',
+        'Red dashes show PA ratings. Red ticks flag any recommended power above rating.')}</p>
     <div className="sim-cursor">
-      <button className="icon" aria-label="上一频点" disabled={!index} onClick={() => setSelected(samples[index - 1].freqMHz)}><ChevronLeft/></button>
-      <div><strong>{current.freqMHz} MHz · {current.modulation}</strong><p>{current.antennaModel} · {current.targetFieldVPerM} V/m</p></div>
-      <button className="icon" aria-label="下一频点" disabled={index === samples.length - 1} onClick={() => setSelected(samples[index + 1].freqMHz)}><ChevronRight/></button>
+      <button className="icon" aria-label={t('上一频点', 'Previous frequency')} disabled={!index} onClick={() => setSelected(samples[index - 1].freqMHz)}><ChevronLeft/></button>
+      <div>
+        <strong>{current.freqMHz} MHz · {current.modulation}</strong>
+        <p>{current.antennaModel} · {t('目标', 'Target')} {fmt(current.targetFieldVPerM)} V/m · {t('峰值', 'Peak')} {fmt(current.peakFieldVPerM)} V/m</p>
+        {probe && <p className={current.probeExceeded ? 'error' : 'sim-ok'}>
+          {probe.model} · {probeLabel(current, t) || t('探头合规', 'Probe in range')}
+        </p>}
+      </div>
+      <button className="icon" aria-label={t('下一频点', 'Next frequency')} disabled={index === samples.length - 1} onClick={() => setSelected(samples[index + 1].freqMHz)}><ChevronRight/></button>
     </div>
-    <PowerDetails selected rows={result.series.map(series => ({ series, point: series.points[index] }))}/>
-    <p>点选或横滑曲线查看采样点，左右滑表查看 AF、增益、线损与天线端功率。功放余量为负表示不足，— 表示未校核。</p>
+    <PowerDetails selected probeEnabled={!!probe} rows={result.series.map(series => ({ series, point: series.points[index] }))}/>
+    <p>{t('点选或横滑曲线查看采样点，左右滑表查看 AF、增益、线损与天线端功率。功放余量为负表示不足，— 表示未校核。', 'Tap or drag to inspect samples. Scroll the table for AF, gain, loss and antenna power. Negative PA margin indicates a shortfall. A dash means unchecked.')}</p>
   </Panel>
 }

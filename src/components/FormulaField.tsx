@@ -1,9 +1,10 @@
+import { useI18n } from '../i18n'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { AlertTriangle, CircleAlert, Minus } from 'lucide-react'
 import { formatNumber } from '../engine'
 import type { Settings } from '../utils/storage'
 
-export const Preferences = createContext<Settings>({ digits: 2, scientific: false, dark: false, impedance: 50 })
+export const Preferences = createContext<Settings>({ lang: 'zh', digits: 2, scientific: false, dark: false, impedance: 50 })
 export const useSettings = () => useContext(Preferences)
 
 export function useDisplay() {
@@ -36,6 +37,7 @@ interface FieldProps {
   exact?: string
 }
 export function FormulaField({ label, raw, set, source, optional, unit, exact = raw }: FieldProps) {
+  const { t } = useI18n()
   const invalid = !!raw && !Number.isFinite(numberOf(raw))
   const caption = label + (unit ? ' · ' + unit : '')
   function change(value: string) {
@@ -43,15 +45,15 @@ export function FormulaField({ label, raw, set, source, optional, unit, exact = 
     set(/nan|infinity/i.test(clean) ? '' : clean)
   }
   return <div className={'field' + (source ? ' source' : '')}
-    data-record={raw ? caption + (source ? '（输入）' : '') + ' = ' + raw : undefined}>
+    data-record={raw ? caption + (source ? t('（输入）', ' (input)') : '') + ' = ' + raw : undefined}>
     <label><span>{caption}</span>
       <input type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={raw}
-        placeholder={optional ? '可选' : '—'} aria-invalid={invalid}
+        placeholder={optional ? t('可选', 'Optional') : '—'} aria-invalid={invalid}
         onFocus={e => e.currentTarget.select()} onChange={e => change(e.target.value)} />
     </label>
-    <button className="sign" aria-label={caption + ' 切换正负号'} onMouseDown={e => e.preventDefault()}
+    <button className="sign" aria-label={caption + t(' 切换正负号', ' Toggle sign')} onMouseDown={e => e.preventDefault()}
       onClick={() => change(exact.startsWith('-') ? exact.slice(1) : '-' + exact.replace(/^\+/, ''))}><Minus size={15}/></button>
-    {invalid && <small>请输入有效数字</small>}
+    {invalid && <small>{t('请输入有效数字', 'Enter a valid number')}</small>}
   </div>
 }
 
@@ -95,25 +97,27 @@ export function Warning({ text }: { text: string }) {
 
 type Row = readonly [string, number | string | null, string?]
 export function Results({ rows, highlight = false }: { rows: readonly Row[]; highlight?: boolean }) {
+  const { t } = useI18n()
   const display = useDisplay()
   return <dl className={highlight ? 'results emphasis' : 'results'}>
     {rows.map(([label, value, unit]) => {
       const text = typeof value === 'string' ? value : display(value)
-      const result = text === '—' ? '无有限值' : text + (unit ? ' ' + unit : '')
+      const result = text === '—' ? t('无有限值', 'No finite value') : text + (unit ? ' ' + unit : '')
       return <div key={label} data-record={label + ' = ' + result}><dt>{label}</dt><dd>{result}</dd></div>
     })}
   </dl>
 }
 
 export function useImpedance(initial: number, alternate = 75) {
+  const { t } = useI18n()
   const [mode, set] = useState<number | 'custom'>(initial)
   const custom = useInput(initial)
   return {
     ohms: mode === 'custom' ? custom.value : mode,
     control: <>
-      <Choices<number | 'custom'> label="系统阻抗" value={mode} onChange={set}
-        options={[[50, '50 Ω'], [alternate, alternate + ' Ω'], ['custom', '自定义']]} />
-      {mode === 'custom' && <FormulaField label="自定义阻抗" unit="Ω" {...custom}/>}
+      <Choices<number | 'custom'> label={t('系统阻抗', 'System impedance')} value={mode} onChange={set}
+        options={[[50, '50 Ω'], [alternate, alternate + ' Ω'], ['custom', t('自定义', 'Custom')]]} />
+      {mode === 'custom' && <FormulaField label={t('自定义阻抗', 'Custom impedance')} unit="Ω" {...custom}/>}
     </>,
   }
 }

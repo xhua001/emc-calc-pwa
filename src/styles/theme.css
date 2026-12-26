@@ -193,7 +193,7 @@ summary { min-height: 44px; align-content: center; color: var(--deep); font-size
 .unit-pair select { margin: 0; height: 40px; font-size: 15px }
 .unit-pair label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .quick .link { overflow-wrap: anywhere }
-@media (max-height: 820px) {
+@media (max-width: 959px) and (max-height: 820px) {
   main:has(.quick) { padding-top: 10px; gap: 8px }
   main:has(.quick) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .quick .panel { padding-block: 9px; gap: 6px }
@@ -260,7 +260,9 @@ textarea { height: 42vh; resize: vertical; padding: 12px }
   width: 100%; padding: 12px; background: var(--tint); border-radius: 12px;
   border: 1px solid var(--green); color: var(--deep); font-weight: 650;
 }
-.app:has(.simulation), .app:has(.simulation) nav { width: min(100%, 1180px) }
+@media (max-width: 959.98px) {
+  .app:has(.simulation), .app:has(.simulation) nav { width: 100% }
+}
 .simulation {
   --sim-blue: #0284c7;
   --sim-orange: #d97706;
@@ -274,7 +276,7 @@ textarea { height: 42vh; resize: vertical; padding: 12px }
   --sim-purple: #be9afb;
   --sim-red: #ff736b;
 }
-.sim-layout, .sim-kpis { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr) }
+.sim-layout, .sim-kpis, .sim-workbench { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr) }
 .sim-layout > .stack, .sim-axes > *, .sim-kpis > * { min-width: 0 }
 .sim-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
 .sim-kpis .panel { gap: 7px; font-size: 13px }
@@ -361,9 +363,8 @@ textarea { height: 42vh; resize: vertical; padding: 12px }
   .sim-kpis { grid-template-columns: 1fr 1fr 1.35fr }
   .sim-safety { grid-column: auto }
 }
-@media (min-width: 900px) {
-  .sim-layout { grid-template-columns: minmax(350px, 36%) minmax(0, 1fr); align-items: start }
-  .sim-layout > .stack:last-child { position: sticky; top: 10px }
+@media (min-width: 960px) {
+  .sim-workbench { grid-template-columns: 420px minmax(0, 1fr); align-items: start }
   .sim-kpis .panel { padding: 18px }
   .sim-kpis h3 { font-size: 14px }
 }
@@ -374,4 +375,245 @@ textarea { height: 42vh; resize: vertical; padding: 12px }
   .sim-nav { row-gap: 0 }
   .sim-plot { width: calc(100% + 12px); margin-inline: -6px }
   .sim-table :is(td, th) { padding-inline: 6px }
+}
+
+/* Navigation and the compact LIMS shell */
+.sidebar, .workspace-title { display: none }
+.switches { display: flex; align-items: center; gap: 6px; flex: none }
+.language { padding: 0 8px; gap: 4px; font-size: 13px; border-radius: 10px }
+.language span[aria-current=true] { font-weight: 800; text-decoration: underline; text-underline-offset: 4px }
+.brand .language { background: #ffffff16 }
+.sidebar .switches, .embed-bar .switches { color: var(--deep) }
+.switches .theme { outline-color: currentColor }
+.sidebar .theme, .embed-bar .theme { background: var(--tint); border-color: var(--border) }
+.app.embedded { --bottom: 0px; width: 100%; box-shadow: none; --gutter: 12px }
+.embed-bar { display: flex; justify-content: flex-end; padding: 4px var(--gutter); border-bottom: 1px solid var(--border) }
+.embedded main { padding-block: 12px }
+.embedded .workspace-title { display: block }
+main, .stack, .sim-workbench, .sim-layout { min-width: 0 }
+:lang(en) .choices button { max-width: 100%; flex-shrink: 1; overflow-wrap: anywhere }
+:lang(en) .tool { overflow-wrap: anywhere }
+:lang(en) .actions button { font-size: 13px; padding: 4px; gap: 4px }
+:lang(en) .setting .choices { flex: 0 0 55% }
+@media (max-width: 480px) {
+  .home .brand-title, .brand-title { font-size: clamp(14px, 4.45vw, 20px); line-height: 1.35 }
+  .brand .line, .switches { gap: 3px }
+  .brand .language { padding-inline: 5px }
+  .brand-label { font-size: 10px }
+  nav a { font-size: 11px; text-align: center; line-height: 1.15 }
+  .sim-tool .open-tool { column-gap: 9px; padding-right: 40px }
+}
+
+@media (min-width: 960px) {
+  :root { --bottom: 0px; --gutter: clamp(14px, 1.65vw, 24px) }
+  .app { width: min(100%, 1480px); box-shadow: none }
+  .app:not(.embedded) { display: grid; grid-template-columns: 232px minmax(0,1fr); align-items: start }
+  .app > nav, .app > .brand { display: none }
+  .app .brand.home + main, main { padding-top: 24px; margin-top: 0 }
+  .workspace-title { display: block }
+  .sidebar {
+    display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; height: 100dvh;
+    border-inline: 1px solid var(--border); background: var(--card); overflow-y: auto;
+  }
+  .sidebar .brand { padding: 26px 20px; flex: none }
+  .sidebar .brand strong { font-size: 17px }
+  .sidebar nav {
+    position: static; display: flex; flex-direction: column; flex: none; width: auto; height: auto;
+    padding: 16px 12px; margin: 0; gap: 4px; border: none; border-bottom: 1px solid var(--border); box-shadow: none;
+  }
+  .sidebar nav a, .shortcuts button {
+    display: flex; flex-direction: row; justify-content: flex-start; padding: 11px 12px;
+    border-radius: 10px; gap: 10px; font-size: 15px; font-weight: 550; text-align: left;
+  }
+  .sidebar nav a[aria-current]::before { display: none }
+  .sidebar :is(a, button)[aria-current=page] { background: var(--tint); color: var(--deep); font-weight: 700 }
+  .sidebar :is(a, .shortcuts button):hover { color: var(--deep); background: var(--control) }
+  .sidebar h2 { padding: 20px 22px 8px; color: var(--muted); font-size: 13px }
+  .shortcuts { flex: 1; overflow: auto; min-height: 68px; padding-inline: 12px; scrollbar-width: thin }
+  .shortcuts button { width: 100%; font-size: 13px; line-height: 1.35; padding-block: 7px }
+  .shortcuts svg { color: var(--green) }
+  .shortcuts p { padding: 6px 10px }
+  .sidebar .switches { justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--border) }
+  .sidebar .language { background: var(--tint); padding-inline: 16px }
+  .tool-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px }
+  .tool.sim-tool { grid-column: auto }
+  .sim-tool .open-tool { display: flex; align-items: flex-start; padding-right: 15px }
+  .sim-tool .tool-icon { margin-bottom: 10px }
+  .open-tool strong { font-size: 16px }
+  .open-tool > span:last-child { font-size: 13px }
+  .calc-head { justify-content: flex-start }
+  .calc-head h1 { font-size: 21px; text-align: left }
+  .calc-head .star { margin-left: auto }
+  .actions { width: min(100%, 470px); margin-left: auto }
+  .sim-layout > .stack:first-child, .sim-config {
+    position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto;
+    scrollbar-width: thin; padding: 2px 6px 4px 2px; scroll-padding: 6px;
+  }
+  .radar-jump { display: none }
+  /* Keep ISO's original reading order on phones. Reserve rows for the summary,
+     optional warnings and plots so the sticky controls span the results area. */
+  .simulation.stack:has(> .sim-layout) {
+    display: grid; grid-template-columns: 420px minmax(0,1fr); grid-template-rows: repeat(8,auto);
+    align-items: start; row-gap: 0; container: iso / inline-size;
+  }
+  .simulation.stack > .sim-layout { display: contents }
+  .simulation.stack > :not(.sim-layout), .sim-layout > .stack:last-child { grid-column: 2; margin-bottom: 14px }
+  .sim-layout > .stack:first-child { grid-column: 1; grid-row: 1/-1 }
+  .sim-layout > .stack:last-child { container-type: inline-size }
+  .sim-layout > .stack:last-child .sim-buttons button { flex-shrink: 1 }
+  .sim-layout > .stack:last-child .sim-axes > .choices { max-width: 100% }
+  .quick .stack, .calc-head + .stack:not(:has(.simulation)) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  }
+  .calc-head + .stack > :not(.panel), .calc-head + .stack > .panel:only-child,
+  .quick .stack > .panel:first-child { grid-column: 1/-1 }
+  main:has(> .connectors, > .panel .connectors), main:has(> .panel .setting) {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start;
+  }
+  main:has(> .panel :is(.connectors, .setting)) > :is(h1, .hint) { grid-column: 1/-1 }
+}
+@media (min-width: 1240px) {
+  .tool-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .tool.sim-tool { grid-column: span 2 }
+  .sim-tool .open-tool { display: grid; align-items: center; padding-right: 45px }
+  .sim-tool .tool-icon { margin-bottom: 0 }
+  .quick .stack { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .quick .stack > .panel:first-child { grid-column: auto }
+}
+
+/* Reference drawings and pulse plots */
+.antenna-diagram { margin: 0; padding: 9px; border-radius: 12px; background: var(--control); color: var(--text) }
+.antenna-diagram figcaption { font-size: 13px; font-weight: 650; text-align: center }
+.antenna-diagram svg, .radar-chart { display: block; width: 100%; height: auto; margin-inline: auto }
+.antenna-diagram svg { max-width: 510px }
+.antenna-diagram text, .radar-chart text { font-family: inherit; font-size: 15px; font-weight: 550; fill: var(--text) }
+.antenna-diagram .ref-label { fill: var(--danger) }
+.antenna-diagram .drawing { stroke: var(--muted); fill: none; stroke-width: 2; stroke-linejoin: round }
+.antenna-diagram .dimension, .radar-chart .dimension { fill: none; stroke: var(--deep); stroke-width: 1.6 }
+.aim-key { display: flex; gap: 4px; margin-top: 7px; font-size: 12px; color: var(--muted) }
+.aim-key span { flex: 1; text-align: center; padding: 5px 1px; border-radius: 6px }
+.aim-key [aria-current=true] { color: var(--deep); background: var(--tint); font-weight: 650 }
+
+.radar-presets, .radar-kpis { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+.radar-presets button {
+  flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; font-size: 14px; line-height: 1.4;
+  border: 1px solid var(--border); background: var(--control); padding: 10px; border-radius: 10px;
+}
+.radar-presets span { font-size: 12px; color: var(--muted) }
+.radar-presets button[aria-pressed=true] { color: var(--deep); background: var(--tint); border-color: var(--green) }
+.radar-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end }
+.radar-input .choices { padding: 2px; gap: 1px }
+.radar-input .choices button { font-size: 12px; padding-inline: 5px }
+.sim-config { container-type: inline-size }
+.radar-results { container-type: inline-size; gap: 12px }
+.radar-kpis .panel { gap: 4px; padding: 12px; border-radius: 12px }
+.radar-kpis h3 { color: var(--muted); font-size: 13px }
+.radar-kpis strong { font-size: clamp(17px, 3.25cqw, 26px); line-height: 1.25; margin-top: auto; letter-spacing: -.3px }
+.radar-kpis .panel:first-child { background: linear-gradient(120deg, var(--green), var(--deep)); color: var(--on-green) }
+.radar-kpis .panel:first-child :is(h3, small) { color: inherit }
+.radar-checks { display: grid; gap: 6px; font-size: 13px }
+.radar-checks .hint { padding: 8px 10px }
+.radar-checks :is(.sim-ok, .error, .sim-unknown) { border-left: 3px solid currentColor }
+.radar-chart { max-width: 610px; user-select: none }
+.radar-chart text { font-size: 14px; font-weight: 500 }
+.spectrum { cursor: crosshair; touch-action: pan-y; max-width: none }
+.radar-chart path, .radar-chart polyline { stroke-linejoin: round; stroke-linecap: round }
+.plot-grid { stroke: var(--border); fill: none }
+.plot-peak, .plot-pa, .plot-average, .plot-rated { fill: none; stroke-width: 2.5; stroke: var(--green) }
+.plot-pa { stroke: var(--sim-blue); stroke-dasharray: 6 4 }
+.plot-average { stroke: var(--sim-orange); stroke-dasharray: 4; stroke-width: 1.6 }
+.plot-rated { stroke: var(--sim-red); stroke-width: 2; stroke-dasharray: 9 4 }
+.radar-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px }
+.radar-legend span::before { display: inline-block; content: ""; width: 20px; margin: 0 6px 4px 0; border-top: 3px solid var(--green) }
+.radar-legend span:nth-child(2)::before { border-top: 3px dashed var(--sim-blue) }
+.radar-legend span:nth-child(3)::before { border-top: 3px dashed var(--sim-red) }
+@container iso (max-width: 1040px) {
+  .sim-kpis { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .sim-kpis .panel { padding: 12px }
+  .sim-safety { grid-column: 1/-1 }
+  .sim-peak strong { font-size: 21px }
+}
+@container iso (max-width: 820px) {
+  .sim-kpis { grid-template-columns: minmax(0,1fr) }
+  .sim-nav small { flex-basis: 100% }
+  .sim-nav { row-gap: 0 }
+}
+@container (min-width: 480px) {
+  .radar-kpis { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
+@container (max-width: 364px) {
+  .radar-input { grid-template-columns: minmax(0,1fr); gap: 5px }
+  .radar-input .choices button { min-height: 40px }
+  .radar-results .panel { padding: 10px }
+  .radar-chart text { font-size: 16px }
+  .radar-chart.spectrum text { font-size: 15px }
+  .antenna-diagram { padding-inline: 3px }
+  .sim-axes > .choices { flex-basis: 100% }
+  .sim-cursor { flex-wrap: wrap }
+}
+@container (max-width: 290px) {
+  .radar-kpis .panel { padding: 8px }
+  .radar-kpis strong { font-size: 16px }
+  .radar-kpis h3, .radar-kpis small { font-size: 12px }
+  .sim-buttons button { max-width: 100%; flex-shrink: 1 }
+}
+
+/* ISO workbench. Keep the summary first in the phone layout. */
+.sim-import {
+  background: var(--green); color: var(--on-green); border-radius: 10px;
+  font-size: 14px; font-weight: 600; padding: 6px 12px; max-width: 100%;
+}
+.iso-workbench > .iso-summary { grid-row: 1 }
+.iso-results { container-type: inline-size }
+.iso-workbench .sim-axes > .choices { max-width: 100% }
+.iso-workbench .sim-buttons button, .equipment-modal .sim-buttons button { flex-shrink: 1; max-width: 100% }
+.iso-workbench .sim-cursor > div { flex: 1 }
+.iso-workbench .sim-cursor .error { border-radius: 6px; padding: 3px }
+.iso-workbench .sim-safety > div { border-left: 3px solid currentColor }
+.iso-workbench .sim-upload, .equipment-modal .sim-upload { padding-inline: 10px }
+@media (min-width: 960px) {
+  .iso-workbench { container: iso / inline-size; grid-template-rows: auto 1fr }
+  .iso-workbench > .sim-config { grid-column: 1; grid-row: 1 / 3 }
+  .iso-workbench > .iso-summary, .iso-workbench > .iso-results { grid-column: 2 }
+  .iso-workbench > .iso-results { grid-row: 2 }
+  .iso-workbench .sim-config > * { flex-shrink: 0 }
+  .iso-workbench .sim-plot { height: clamp(268px, 39vh, 350px) }
+}
+@media (min-width: 960px) and (max-width: 1120px) {
+  .app:not(.embedded) .iso-workbench { grid-template-columns: minmax(320px, 46%) minmax(0, 1fr) }
+}
+@media (max-width: 480px) {
+  .sim-nav .sim-import { width: 100%; margin-block: 6px }
+  .sim-nav small { flex: 1 1 100% }
+}
+.equipment-modal {
+  width: min(720px, calc(100% - 20px)); max-width: none; padding: 0;
+  max-height: 92vh; max-height: 92dvh; overflow: hidden; overflow-wrap: anywhere;
+}
+.equipment-modal[open] { display: flex; flex-direction: column }
+.equipment-modal::backdrop { background: #0719118c }
+.equipment-modal header, .equipment-modal footer { flex: none; padding: 8px 16px }
+.equipment-modal header { border-bottom: 1px solid var(--border) }
+.equipment-modal footer { border-top: 1px solid var(--border); padding-block: 12px }
+.equipment-modal footer .hint { margin-bottom: 8px }
+.equipment-body { padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; gap: 10px }
+.equipment-body > * { flex-shrink: 0 }
+.equipment-body .single textarea { height: 86px; margin-top: 5px }
+.equipment-body .sim-row { margin-top: -6px }
+.equipment-body h3 { background: var(--tint); color: var(--deep); padding: 8px 10px; border-radius: 8px }
+.equipment-body h3 + p { margin: 6px 4px }
+.equipment-item { display: flex; gap: 10px; align-items: center; padding: 8px 4px; font-size: 14px }
+.equipment-item + .equipment-item { border-top: 1px solid var(--border) }
+.equipment-item > label { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 46px; gap: 10px; cursor: pointer }
+.equipment-item > label > span { min-width: 0 }
+.equipment-item small { display: block }
+.equipment-item input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--green) }
+.equipment-item > .field { flex: 0 0 96px }
+.equipment-tags { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted) }
+.equipment-tags span { margin-top: 4px; padding: 2px 6px; font-size: 12px; border-radius: 5px }
+.equipment-tags span:not([class]) { background: var(--control) }
+@media (max-width: 480px) {
+  .equipment-modal header, .equipment-modal footer, .equipment-body { padding-inline: 10px }
+  .equipment-item > .field { flex-basis: 80px }
+  .equipment-modal .sim-buttons button { padding-inline: 8px }
 }

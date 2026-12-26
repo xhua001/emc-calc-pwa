@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n'
 import { useState } from 'react'
 import { ArrowLeftRight } from 'lucide-react'
 import { DISTANCE_PAIRS_M, DISTANCE_WARNING, distanceLimit } from '../../engine'
@@ -7,6 +8,7 @@ import { LimitTable } from '../StandardsPage'
 type Slope = 20 | 40 | 'rounded10' | 'custom'
 
 export function DistancePanel({ compact = false }) {
+  const { t } = useI18n()
   const from = useInput(10)
   const to = useInput(3)
   const [mode, setMode] = useState<Slope>(20)
@@ -23,6 +25,7 @@ export function DistancePanel({ compact = false }) {
     to.set(from.raw)
     level.set(direct ? 'to' : 'from', level.raw)
   }
+  const note = t('仅供预测试，正式判定请查标准限值。', 'For pretesting only. Check standard limits for compliance.')
   const preset = from.raw + '/' + to.raw
   return <Panel title={compact ? '10 m ↔ 3 m · 20 dB/dec' : '测试距离与衰减'}
     aside={!compact && <button className="link" onClick={swap}><ArrowLeftRight size={16}/>互换</button>}>
@@ -48,9 +51,9 @@ export function DistancePanel({ compact = false }) {
       {level.field('from', (compact ? '10 m' : '起始值') + ' · dBμV/m', first)}
       {level.field('to', (compact ? '3 m' : '目标值') + ' · dBμV/m', last)}
     </div>
-    {result && delta != null ? <Results highlight rows={[['目标相对起始的增量', delta, 'dB']]}/>
-      : <ErrorHint>{mode === 'rounded10' ? '简化 10 dB 仅适用 3 m 与 10 m 互换，请核对距离和电平。' : '距离与斜率须大于零，请填写有效电平。'}</ErrorHint>}
-    {compact ? <p data-record={DISTANCE_WARNING}>仅供预测试，正式判定请查标准限值。</p> : <Warning text={DISTANCE_WARNING}/>}
+    {result && delta != null ? <Results highlight rows={[[t('目标相对起始的增量', 'Level change'), delta, 'dB']]}/>
+      : <ErrorHint>{mode === 'rounded10' ? '简化 10 dB 仅适用 3 m 与 10 m 互换，请核对距离和电平。' : t('距离与斜率须大于零，请填写有效电平。', 'Use positive distances and slope, and enter a valid level.')}</ErrorHint>}
+    {compact ? <p data-record={note}>{note}</p> : <Warning text={DISTANCE_WARNING}/>}
   </Panel>
 }
 

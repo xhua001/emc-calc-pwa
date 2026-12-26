@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { ArrowLeftRight, BookOpen, LayoutGrid, Moon, Sun, UserRound, X } from 'lucide-react'
+import { I18nProvider, useI18n, type Lang } from './i18n'
+import { parseLimsParams } from './utils/limsBridge'
+import { RadarPulse } from './pages/calculators/RadarPulse'
 import { CalculatorShell, type RecordResult } from './components/CalculatorShell'
 import { Preferences } from './components/FormulaField'
 import { isTool, tools, type ToolId } from './data/toolCatalog'
@@ -32,22 +35,58 @@ const calculators: Record<ToolId, ComponentType<CalculatorProps>> = {
   vswr: Vswr, wavelength: Wavelength, 'rf-selection': RfSelection, 'em-field': EmField,
   'bci-probe': BciProbe, 'current-probe': CurrentProbe, 'tem-gtem': TemGtem,
   'long-wire': LongWire, 'distance-limit': DistanceLimit, 'power-simulation': PowerSimulation,
+  'radar-pulse': RadarPulse,
 }
 const tabs = [
-  ['home', '工具箱', LayoutGrid], ['quick', '常用换算', ArrowLeftRight],
-  ['standards', '标准速查', BookOpen], ['profile', '我的', UserRound],
+  ['home', '工具箱', 'Toolbox', LayoutGrid], ['quick', '常用换算', 'Quick convert', ArrowLeftRight],
+  ['standards', '标准速查', 'Standards', BookOpen], ['profile', '我的', 'Settings', UserRound],
 ] as const
 type Page = typeof tabs[number][0] | ToolId
 function currentPage(): Page {
-  const hash = location.hash.slice(1)
+  const hash = location.hash.slice(1).split('?')[0]
   return isTool(hash) ? hash : tabs.find(([id]) => id === hash)?.[0] ?? 'home'
 }
 
+function route(page: Page) {
+  const query = location.hash.indexOf('?')
+  return '#' + page + (query < 0 ? '' : location.hash.slice(query))
+}
+
+// Keep the host query and the hash route intact when changing an explicit URL preference.
+function syncLanguageParam(lang: Lang) {
+  const current = parseLimsParams().lang
+  if (!current || current === lang) return
+  const url = new URL(location.href)
+  const [path, query] = url.hash.split('?')
+  const params = new URLSearchParams(query)
+  if (params.has('lang')) {
+    params.set('lang', lang)
+    url.hash = path + '?' + params
+  } else url.searchParams.set('lang', lang)
+  history.replaceState(history.state, '', url)
+}
+
 export default function App({ offline }: { offline: string }) {
-  const [page, setPage] = useState(currentPage)
-  const [start, setStart] = useState<SimulationStart>()
   const [data, setData] = useState(loadData)
-  const initialData = useRef(data)
+  return <I18nProvider lang={data.settings.lang}>
+    <Preferences.Provider value={data.settings}>
+      <Workspace {...{ data, setData, offline }}/>
+    </Preferences.Provider>
+  </I18nProvider>
+}
+
+function Workspace({ data, setData, offline }: {
+  data: ReturnType<typeof loadData>
+  setData: React.Dispatch<React.SetStateAction<ReturnType<typeof loadData>>>
+  offline: string
+}) {
+  const { t, lang } = useI18n()
+  const [embedded, setEmbedded] = useState(() => parseLimsParams().isEmbedded)
+  const appTitle = t('EMC 便捷电磁计算工具箱', 'EMC Engineering Toolbox')
+  const [page, setPage] = useState(currentPage)
+  const chosenLang = useRef<Lang>()
+  const [start, setStart] = useState<SimulationStart>()
+  const initialData = useRef(parseLimsParams().lang ? null : data)
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [manual, setManual] = useState('')
@@ -59,11 +98,20 @@ export default function App({ offline }: { offline: string }) {
   const id = isTool(page) ? page : null
   const Calculator = id && calculators[id]
   const tab = id ? 'home' : page
-  const tabName = tabs.find(([key]) => key === tab)?.[1]
+  const activeTab = tabs.find(([key]) => key === tab) ?? tabs[0]
+  const tabName = t(activeTab[1], activeTab[2])
 
   useEffect(() => {
     const navigate = () => {
       const next = currentPage()
+      const params = parseLimsParams()
+      setEmbedded(params.isEmbedded)
+      // Old history entries may still contain the language used at first launch.
+      if (chosenLang.current) syncLanguageParam(chosenLang.current)
+      else if (params.lang) {
+        const lang = params.lang
+        setData(prev => prev.settings.lang === lang ? prev : { ...prev, settings: { ...prev.settings, lang } })
+      }
       setPage(next)
       window.requestAnimationFrame(() => window.scrollTo(0, next === 'home' ? scrollPosition.current : 0))
     }
@@ -73,8 +121,11 @@ export default function App({ offline }: { offline: string }) {
   useEffect(() => {
     // Only seed the first mount from module 2. Shell reset restores the ISO defaults.
     if (page === 'power-simulation') setStart(undefined)
-    document.title = (id ? tools[id].title : tabName) + ' · EMC 便捷电磁计算工具箱'
-  }, [id, tabName])
+  }, [page])
+  useEffect(() => {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+    document.title = (id ? t(tools[id].title, tools[id].titleEn) : tabName) + ' · ' + appTitle
+  }, [lang, t, id, tabName, appTitle])
   useEffect(() => {
     document.documentElement.dataset.theme = settings.dark ? 'dark' : 'light'
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', settings.dark ? '#0E1512' : '#008143')
@@ -91,15 +142,20 @@ export default function App({ offline }: { offline: string }) {
 
   function open(tool: ToolId) {
     if (page === 'home') scrollPosition.current = window.scrollY
-    history.pushState({ fromToolbox: true }, '', '#' + tool)
+    if (page === tool) return window.scrollTo(0, 0)
+    history.pushState({ fromToolbox: true }, '', route(tool))
     setPage(tool)
     window.scrollTo(0, 0)
   }
   function back() {
     if (history.state?.fromToolbox) history.back()
-    else location.hash = 'home'
+    else location.hash = route('home')
   }
   function update(value: Partial<Settings>) {
+    if (value.lang) {
+      chosenLang.current = value.lang
+      syncLanguageParam(value.lang)
+    }
     setData(prev => ({ ...prev, settings: { ...prev.settings, ...value } }))
   }
   function toggleFavorite(tool: ToolId) {
@@ -112,59 +168,86 @@ export default function App({ offline }: { offline: string }) {
     timer.current = window.setTimeout(() => setNotice(''), 2200)
   }
   async function copy(text: string) {
-    if (await copyText(text)) notify('已复制到剪贴板')
+    if (await copyText(text)) notify(t('已复制到剪贴板', 'Copied to clipboard'))
     else setManual(text)
   }
   const record: RecordResult = (title, text, shouldCopy) => {
     const entry = { title, text, time: Date.now() }
     setData(prev => ({ ...prev, history: [entry, ...prev.history].slice(0, 30) }))
     if (shouldCopy) void copy(text)
-    else notify('已加入计算历史')
+    else notify(t('已加入计算历史', 'Saved to history'))
   }
-  return <Preferences.Provider value={settings}>
-    <div className="app">
-      <header className={page === 'home' ? 'brand home' : 'brand'}>
-        <svg className="trace" viewBox="0 0 260 100" aria-hidden="true">
-          <path d="M0 55H28L32 45L38 67L45 52H70L78 32L85 78L91 52H121L129 11L135 91L143 52H175L181 35L187 70L194 52H224L229 44L234 60L239 52H260"/>
-        </svg>
-        <div className="line">
-          <div>
-            {page === 'home' && <div className="brand-label">EMC TOOLBOX</div>}
-            {page === 'home' ? <h1 className="brand-title">EMC 便捷电磁计算工具箱</h1>
-              : <div className="brand-title">EMC 便捷电磁计算工具箱</div>}
-          </div>
-          <button className="icon theme" aria-label={settings.dark ? '切换浅色模式' : '开启暗室深色模式'}
-            aria-pressed={settings.dark} onClick={() => update({ dark: !settings.dark })}>
-            {settings.dark ? <Sun size={21}/> : <Moon size={21}/>}
-          </button>
+  const navigation = <nav aria-label={t('主导航', 'Main navigation')}>
+    {tabs.map(([key, zh, en, Icon]) => <a key={key} href={route(key)} aria-current={tab === key ? 'page' : undefined}
+      onClick={() => { scrollPosition.current = 0; window.scrollTo(0, 0) }}>
+      <Icon size={22}/>{t(zh, en)}
+    </a>)}
+  </nav>
+  const switches = <div className="switches">
+    <button className="language" aria-label={t('切换到英文', 'Switch to Chinese')}
+      onClick={() => update({ lang: lang === 'zh' ? 'en' : 'zh' })}>
+      <span aria-current={lang === 'zh'}>中</span> / <span aria-current={lang === 'en'}>EN</span>
+    </button>
+    <button className="icon theme" aria-label={t('暗室深色模式', 'Darkroom mode')}
+      title={t('暗室深色模式', 'Darkroom mode')} aria-pressed={settings.dark} onClick={() => update({ dark: !settings.dark })}>
+      {settings.dark ? <Sun size={21}/> : <Moon size={21}/>}
+    </button>
+  </div>
+  return <div className={embedded ? 'app embedded' : 'app'}>
+    {embedded ? <header className="embed-bar">{switches}</header> : <>
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-label">DEKRA · EMC</div>
+          <strong>{t('电磁计算工具箱', 'Engineering Toolbox')}</strong>
         </div>
-      </header>
-      <main>
-        {temporary && <p className="hint error">本机存储不可用，当前改动仅在本次打开期间保留。</p>}
-        {!id && page !== 'home' && <h1>{tabName}</h1>}
-        {page === 'home' && <HomePage {...{ query, setQuery, open, favorites, toggleFavorite }}/>}
-        {page === 'quick' && <QuickConvertPage record={record}/>}
-        {page === 'standards' && <StandardsPage/>}
-        {page === 'profile' && <ProfilePage {...{ data, update, open, copy, offline }}
-          clear={() => setData(prev => ({ ...prev, history: [] }))}/>}
-        {id && Calculator && <CalculatorShell key={id} {...{ id, back, record, favorites, toggleFavorite }}>
-          <Calculator record={record} initial={start} openSimulation={seed => {
-            setStart(seed)
-            open('power-simulation')
-          }}/>
-        </CalculatorShell>}
-      </main>
-      <nav aria-label="主导航">
-        {tabs.map(([key, label, Icon]) => <a key={key} href={'#' + key} aria-current={tab === key ? 'page' : undefined}
-          onClick={() => { scrollPosition.current = 0; window.scrollTo(0, 0) }}>
-          <Icon size={22}/>{label}
-        </a>)}
-      </nav>
-      {notice && <div className="toast" role="status">{notice}</div>}
-      {manual && <dialog ref={dialog} onClose={() => setManual('')}>
-        <div className="line"><h2>请长按或选中后复制</h2><button className="icon" aria-label="关闭" onClick={() => setManual('')}><X/></button></div>
-        <textarea readOnly value={manual} onFocus={e => e.currentTarget.select()}/>
-      </dialog>}
-    </div>
-  </Preferences.Provider>
+        {navigation}
+        <h2>{t('收藏工具', 'Favorites')}</h2>
+        <div className="shortcuts">
+          {!favorites.length && <p>{t('点击工具上的星标即可添加。', 'Star a tool to pin it here.')}</p>}
+          {favorites.map(key => {
+            const tool = tools[key]
+            return <button key={key} aria-current={key === page ? 'page' : undefined} onClick={() => open(key)}>
+              <tool.icon size={18}/>{t(tool.title, tool.titleEn)}
+            </button>
+          })}
+        </div>
+        {switches}
+      </aside>
+      {navigation}
+    </>}
+    {!embedded && <header className={page === 'home' ? 'brand home' : 'brand'}>
+      <svg className="trace" viewBox="0 0 260 100" aria-hidden="true">
+        <path d="M0 55H28L32 45L38 67L45 52H70L78 32L85 78L91 52H121L129 11L135 91L143 52H175L181 35L187 70L194 52H224L229 44L234 60L239 52H260"/>
+      </svg>
+      <div className="line">
+        <div>
+          {page === 'home' && <div className="brand-label">EMC TOOLBOX</div>}
+          {page === 'home' ? <h1 className="brand-title">{appTitle}</h1>
+            : <div className="brand-title">{appTitle}</div>}
+        </div>
+        {switches}
+      </div>
+    </header>}
+    <main>
+      {temporary && <p className="hint error">{t('本机存储不可用，当前改动仅在本次打开期间保留。', 'Local storage unavailable. Changes last for this session only.')}</p>}
+      {page === 'home' && <h1 className="workspace-title">{tabName}</h1>}
+      {!id && page !== 'home' && <h1>{tabName}</h1>}
+      {page === 'home' && <HomePage {...{ query, setQuery, open, favorites, toggleFavorite }}/>}
+      {page === 'quick' && <QuickConvertPage record={record}/>}
+      {page === 'standards' && <StandardsPage/>}
+      {page === 'profile' && <ProfilePage {...{ data, update, open, copy, offline }}
+        clear={() => setData(prev => ({ ...prev, history: [] }))}/>}
+      {id && Calculator && <CalculatorShell key={id} {...{ id, back, record, favorites, toggleFavorite }}>
+        <Calculator record={record} initial={start} openSimulation={seed => {
+          setStart(seed)
+          open('power-simulation')
+        }}/>
+      </CalculatorShell>}
+    </main>
+    {notice && <div className="toast" role="status">{notice}</div>}
+    {manual && <dialog ref={dialog} onClose={() => setManual('')}>
+      <div className="line"><h2>{t('请长按或选中后复制', 'Select or long-press to copy')}</h2><button className="icon" aria-label={t('关闭', 'Close')} onClick={() => setManual('')}><X/></button></div>
+      <textarea readOnly value={manual} onFocus={e => e.currentTarget.select()}/>
+    </dialog>}
+  </div>
 }
