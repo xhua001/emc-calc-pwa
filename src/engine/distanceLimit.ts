@@ -28,3 +28,18 @@ export function emissionLimit(equipmentClass: 'A' | 'B', frequencyMHz: number, d
   if (!row) return null
   return distanceM === 3 ? row.at3m : row.at10m
 }
+
+/** 三个频点使用相同单位。对数轴插值，不做频段外推。 */
+export function logFreqSlopeInterpolate(f1: number, v1: number, f2: number, v2: number, fTarget: number) {
+  if (!positive(f1, f2, fTarget) || !finite(v1, v2) || f2 <= f1 || fTarget < f1 || fTarget > f2) return null
+  if (fTarget === f1) return v1
+  if (fTarget === f2) return v2
+  // 窄频段用 log1p 保留相对差值，跨度过大时改用对数差。
+  function logRatio(f: number) {
+    const change = (f - f1) / f1
+    return finite(change) ? Math.log1p(change) : Math.log(f) - Math.log(f1)
+  }
+  const fraction = logRatio(fTarget) / logRatio(f2)
+  const value = (1 - fraction) * v1 + fraction * v2
+  return finite(value) ? value : null
+}

@@ -49,3 +49,30 @@ export function radiatedPower(unit: 'eirpDbm' | 'erpDbm' | 'fieldDbuvPerM', valu
   }
   return { eirpDbm, erpDbm: eirpDbm - DIPOLE_OFFSET_DB, fieldDbuvPerM: eirpDbm + offset }
 }
+
+export interface AntennaBeamInput {
+  distanceM?: number
+  beamwidthDeg?: number
+  spotSizeM?: number
+}
+
+/** 3 dB 全波束角与光斑直径。仅接受两个已知量。 */
+export function antennaBeamCoverage(input: AntennaBeamInput) {
+  if (!input) return null
+  let { distanceM, beamwidthDeg, spotSizeM } = input
+  if (distanceM !== undefined && !positive(distanceM)) return null
+  if (spotSizeM !== undefined && !positive(spotSizeM)) return null
+  if (beamwidthDeg === undefined) {
+    if (distanceM === undefined || spotSizeM === undefined) return null
+    beamwidthDeg = Math.atan(spotSizeM / distanceM / 2) * (360 / Math.PI)
+  } else {
+    if (!positive(beamwidthDeg) || beamwidthDeg >= 180) return null
+    const diameterPerM = 2 * Math.tan(beamwidthDeg * (Math.PI / 360))
+    if (!positive(diameterPerM)) return null
+    if (distanceM === undefined && spotSizeM !== undefined) distanceM = spotSizeM / diameterPerM
+    else if (spotSizeM === undefined && distanceM !== undefined) spotSizeM = distanceM * diameterPerM
+    else return null
+  }
+  if (!positive(distanceM, spotSizeM, beamwidthDeg) || beamwidthDeg >= 180) return null
+  return { distanceM, beamwidthDeg, spotSizeM }
+}

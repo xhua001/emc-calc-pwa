@@ -19,12 +19,13 @@ export function wavelength(unit: FrequencyUnit | LengthUnit, value: number, epsi
     default: return null
   }
   const m = phaseVelocity / Hz
+  const periodS = 1 / Hz
   const fraunhoferM = apertureM === undefined ? null : 2 * apertureM ** 2 / m
-  if (!positive(Hz, Hz / 1e9, m / 20, m * 1000) || (fraunhoferM !== null && !positive(fraunhoferM))) return null
+  if (!positive(Hz, Hz / 1e9, periodS, m / 20, m * 1000) || (fraunhoferM !== null && !positive(fraunhoferM))) return null
   return {
     Hz, kHz: Hz / 1e3, MHz: Hz / 1e6, GHz: Hz / 1e9,
     m, cm: m * 100, mm: m * 1000, phaseVelocity,
     halfM: m / 2, quarterM: m / 4, tenthM: m / 10, twentiethM: m / 20,
-    nearFieldM: m / (2 * Math.PI), fraunhoferM,
+    nearFieldM: m / (2 * Math.PI), fraunhoferM, periodS,
   }
 }

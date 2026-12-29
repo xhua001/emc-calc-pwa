@@ -1,6 +1,12 @@
+import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { BCI_LEVELS, CONNECTORS, CONNECTOR_WARNING, EMISSION_REFERENCE as ref, MEDIA, type Connector } from '../engine'
-import { Panel, Warning } from '../components/FormulaField'
+import { CONDUCTED_IMMUNITY_STANDARDS, ENGINEERING_UNIT_CONVERSIONS, IMMUNITY_INDUSTRIES,
+  RADIATED_IMMUNITY_STANDARDS, SI_PREFIXES, convertEngineeringUnit, type EngineeringCategory,
+  type EngineeringUnit, type ImmunityIndustry, type ImmunityStandard, type RadiatedImmunityStandard,
+  type ReferenceText } from '../data/standardsReference'
+import { Choices, ErrorHint, Panel, Warning, useLinked } from '../components/FormulaField'
 
 export const levelNote = '等级电流为预填示例，试验等级和频段请核对项目试验计划。'
 
@@ -60,6 +66,100 @@ export function ConnectorTable({ items }: { items: readonly Connector[] }) {
   </>
 }
 
+type IndustryFilter = 'all' | ImmunityIndustry
+
+function ImmunityTable({ radiated, industry }: { radiated: boolean; industry: IndustryFilter }) {
+  const { t } = useI18n()
+  const local = (text: ReferenceText) => t(text.zh, text.en)
+  const standards: readonly (ImmunityStandard | RadiatedImmunityStandard)[] =
+    radiated ? RADIATED_IMMUNITY_STANDARDS : CONDUCTED_IMMUNITY_STANDARDS
+  const rows = standards.filter(row => industry === 'all' || row.industry === industry)
+  const columns = [
+    ['frequency', t('频段', 'Frequency')], ['level', t('等级', 'Level')], ['modulation', t('调制', 'Modulation')],
+    ['calibration', radiated ? t('标定方式', 'Calibration') : t('标定与限流', 'Calibration and limiting')],
+  ] as const
+  const distance = t('测试距离', 'Test distance')
+  return <table className="immunity-table">
+    <caption>{radiated ? t('辐射抗扰度', 'Radiated immunity') : t('传导抗扰度', 'Conducted immunity')} · {rows.length}</caption>
+    <thead><tr>
+      <th scope="col">{t('标准与适用范围', 'Standard and scope')}</th>
+      {columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+      {radiated && <th scope="col">{distance}</th>}
+    </tr></thead>
+    <tbody>{rows.map(row => <tr key={row.standard}>
+      <th scope="row">{row.standard}<small>{local(row.industryLabel)} · {local(row.scope)}</small></th>
+      {columns.map(([key, label]) => <td key={key} data-label={label}>{local(row[key])}</td>)}
+      {'distance' in row && <td data-label={distance}>{local(row.distance)}</td>}
+    </tr>)}</tbody>
+  </table>
+}
+
+function ImmunityOverview() {
+  const { t } = useI18n()
+  const [industry, setIndustry] = useState<IndustryFilter>('all')
+  const industries = Object.keys(IMMUNITY_INDUSTRIES) as ImmunityIndustry[]
+  return <Panel title={t('抗扰度国际标准总览', 'International immunity standards')}>
+    <Choices<IndustryFilter> label={t('行业', 'Industry')} value={industry} onChange={setIndustry} options={[
+      ['all', t('全部', 'All')],
+      ...industries.map(key => {
+        const label = IMMUNITY_INDUSTRIES[key]
+        return [key, t(label.zh, label.en)] as const
+      }),
+    ]}/>
+    <p>{t('以下按所列版次汇总，试验要求请核对适用标准和试验计划。',
+      'This overview covers the editions shown. Check the applicable standard and test plan for requirements.')}</p>
+    <ImmunityTable radiated industry={industry}/>
+    <ImmunityTable radiated={false} industry={industry}/>
+  </Panel>
+}
+
+const unitSymbols: Partial<Record<EngineeringUnit, string>> = {
+  in2: 'in²', ft2: 'ft²', m2: 'm²', F: '°F', C: '°C',
+}
+
+function EngineeringFields({ category }: { category: EngineeringCategory }) {
+  const { t } = useI18n()
+  const units = Object.keys(ENGINEERING_UNIT_CONVERSIONS[category].units) as EngineeringUnit[]
+  const input = useLinked<EngineeringUnit>(units[0],
+    category === 'temperature' ? ENGINEERING_UNIT_CONVERSIONS.temperature.freezingPointF : 1)
+  const conversions = units.map(unit => ({
+    unit, value: convertEngineeringUnit(category, input.key, unit, input.value),
+  }))
+  return <>
+    <div className="grid">{conversions.map(({ unit, value }) => input.field(unit, unitSymbols[unit] ?? unit, value))}</div>
+    {conversions.some(row => row.value === null) && <ErrorHint>{t('请输入有效且在换算范围内的数值。', 'Enter a valid value within the conversion range.')}</ErrorHint>}
+  </>
+}
+
+function EngineeringConverter() {
+  const { t } = useI18n()
+  const [category, setCategory] = useState<EngineeringCategory>('length')
+  const categories = Object.keys(ENGINEERING_UNIT_CONVERSIONS) as EngineeringCategory[]
+  return <Panel title={t('工程单位快捷换算', 'Engineering unit converter')}>
+    <Choices<EngineeringCategory> label={t('换算类别', 'Category')} value={category} onChange={setCategory}
+      options={categories.map(key => {
+        const { label } = ENGINEERING_UNIT_CONVERSIONS[key]
+        return [key, t(label.zh, label.en)] as const
+      })}/>
+    <p>{t('编辑任一数值，其他单位同步换算。', 'Edit any value to update the other units.')}</p>
+    <EngineeringFields key={category} category={category}/>
+  </Panel>
+}
+
+function PrefixTable() {
+  const { t } = useI18n()
+  return <details className="panel formulas">
+    <summary>{t('SI 国际词头速查表', 'SI prefixes')} · Y – y <ChevronDown size={18}/></summary>
+    <table>
+      <thead><tr><th>{t('符号', 'Symbol')}</th><th>{t('名称', 'Name')}</th><th>{t('倍率', 'Factor')}</th></tr></thead>
+      <tbody>{SI_PREFIXES.map(prefix => <tr key={prefix.symbol}>
+        <th scope="row">{prefix.symbol}</th><td>{t(prefix.zh + ' · ' + prefix.name, prefix.name)}</td>
+        <td>10<sup>{prefix.exponent}</sup></td>
+      </tr>)}</tbody>
+    </table>
+  </details>
+}
+
 export function StandardsPage() {
   const { t } = useI18n()
   return <>
@@ -71,6 +171,9 @@ export function StandardsPage() {
       </table>
       <p>{t(levelNote, 'Example currents only. Confirm the level and frequency range in the test plan.')}</p>
     </Panel>
+    <EngineeringConverter/>
+    <PrefixTable/>
+    <ImmunityOverview/>
     <Panel title={t('射频接头速查', 'RF connectors')}><ConnectorTable items={CONNECTORS}/></Panel>
     <Panel title={t('相对介电常数', 'Relative permittivity')}>
       <table><thead><tr><th>{t('介质', 'Medium')}</th><th>{t('参考 εr', 'Typical εr')}</th></tr></thead>

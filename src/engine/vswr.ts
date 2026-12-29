@@ -1,4 +1,4 @@
-import { finite, nonNegative, positive } from './constants'
+import { DEFAULT_IMPEDANCE, finite, nonNegative, positive } from './constants'
 
 export type VswrUnit = 'vswr' | 'gamma' | 'returnLossDb' | 'mismatchLossDb' | 'reflectedPercent' | 'transmittedPercent'
 
@@ -38,6 +38,14 @@ export function vswr(unit: VswrUnit, value: number) {
     mismatchLossDb: gamma === 1 ? null : -10 * Math.log1p(-reflected) / Math.LN10,
     reflectedPercent: 100 * reflected, transmittedPercent: 100 * transmitted,
   }
+}
+
+/** 纯阻性负载，反射系数取幅值。理想匹配沿用 vswr 的空回波损耗。 */
+export function vswrFromImpedance(loadOhm: number, sourceOhm: number = DEFAULT_IMPEDANCE) {
+  if (!positive(loadOhm, sourceOhm)) return null
+  const ratio = Math.max(loadOhm, sourceOhm) / Math.min(loadOhm, sourceOhm)
+  const result = vswr('vswr', ratio)
+  return result ? { ...result, vswr: ratio, loadOhm, sourceOhm } : null
 }
 
 export function directionalPower(unit: 'W' | 'dBm', forward: number, reverse: number) {

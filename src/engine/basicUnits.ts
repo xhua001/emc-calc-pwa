@@ -64,3 +64,39 @@ export function cascadeGain(stagesDb: readonly number[]) {
   if (!Array.isArray(stagesDb) || !stagesDb.length || !stagesDb.every(Number.isFinite)) return null
   return dbRatios('dB', stagesDb.reduce((sum, stage) => sum + stage, 0))
 }
+
+export type SineWaveUnit = 'Vpk' | 'Vrms' | 'Vavg' | 'Vpp'
+
+/** 四个电压沿用同一量纲（V、mV 或 μV），Vavg 为全波整流平均值。 */
+export function sineWave(unit: SineWaveUnit, value: number) {
+  if (!positive(value)) return null
+  let Vpk: number
+  switch (unit) {
+    case 'Vpk': Vpk = value; break
+    case 'Vrms': Vpk = value * Math.SQRT2; break
+    case 'Vavg': Vpk = value * (Math.PI / 2); break
+    case 'Vpp': Vpk = value / 2; break
+    default: return null
+  }
+  const Vrms = Vpk / Math.SQRT2
+  const Vavg = Vpk * (2 / Math.PI)
+  const Vpp = 2 * Vpk
+  return positive(Vpk, Vrms, Vavg, Vpp) ? { Vpk, Vrms, Vavg, Vpp } : null
+}
+
+export type DbDeltaKind = 'power' | 'amplitude'
+
+export function applyDbDelta(kind: DbDeltaKind, baseValue: number, deltaDb: number) {
+  if (!positive(baseValue) || !finite(deltaDb) || (kind !== 'power' && kind !== 'amplitude')) return null
+  const ratio = 10 ** (deltaDb / (kind === 'power' ? 10 : 20))
+  const newValue = baseValue * ratio
+  return positive(ratio, newValue) ? { baseValue, deltaDb, newValue, ratio } : null
+}
+
+export type ImpedanceUnit = 'ohm' | 'dBOhm'
+
+export function impedanceDbOhm(unit: ImpedanceUnit, value: number) {
+  if (!finite(value) || (unit !== 'ohm' && unit !== 'dBOhm')) return null
+  const ohm = unit === 'ohm' ? value : 10 ** (value / 20)
+  return positive(ohm) ? { ohm, dBOhm: 20 * Math.log10(ohm) } : null
+}

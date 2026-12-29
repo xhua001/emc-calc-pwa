@@ -1,4 +1,6 @@
-import { basicUnits, type BasicUnit, type CurrentUnit, type PowerUnit, type VoltageUnit } from './basicUnits'
+import {
+  basicUnits, impedanceDbOhm, type BasicUnit, type CurrentUnit, type ImpedanceUnit, type PowerUnit, type VoltageUnit,
+} from './basicUnits'
 import { finite, nonNegative, positive } from './constants'
 import { modulationPower, type DriveOptions } from './immunityModulation'
 
@@ -23,12 +25,31 @@ export function bciInjection(unit: BasicUnit | 'forwardW' | 'forwardDbm', value:
   return power ? { port, forwardW: power.cwW, forwardDbm: power.cwDbm, power } : null
 }
 
-export type TransferUnit = 'ohm' | 'dBOhm'
+export interface EmClamp150Input extends DriveOptions {
+  mode: 'voltage' | 'current'
+  value: number
+  insertionLossDb: number
+}
+
+/** IEC 61000-4-6，150 Ω 端口的有效值（V 或 A）。插损与线损各补偿一次。 */
+export function emClamp150Power(input: EmClamp150Input) {
+  if (!input) return null
+  const { mode, value, insertionLossDb, cableLossDb = 0, modulation, marginDb } = input
+  if (!positive(value) || !nonNegative(insertionLossDb, cableLossDb)) return null
+  if (mode !== 'voltage' && mode !== 'current') return null
+  const port = basicUnits(mode === 'voltage' ? 'V' : 'A', value, 150)
+  if (!port) return null
+  const forwardW = port.W * 10 ** ((insertionLossDb + cableLossDb) / 10)
+  const power = modulationPower(forwardW, modulation, 'cwW', marginDb)
+  if (!power) return null
+  const { cwW, pepW, recommendedW } = power
+  return { port, portW: port.W, forwardW, forwardDbm: power.cwDbm, power, cwW, pepW, recommendedW }
+}
+
+export type TransferUnit = ImpedanceUnit
 
 export function transferImpedance(unit: TransferUnit, value: number) {
-  if (!finite(value) || !['ohm', 'dBOhm'].includes(unit)) return null
-  const ohm = unit === 'ohm' ? value : 10 ** (value / 20)
-  return positive(ohm) ? { ohm, dBOhm: 20 * Math.log10(ohm) } : null
+  return impedanceDbOhm(unit, value)
 }
 
 export interface ProbeOptions {

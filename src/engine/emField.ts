@@ -3,7 +3,7 @@ import { wavelength } from './wavelength'
 
 export type MagneticUnit = 'APerM' | 'mAPerM' | 'uAPerM' | 'dBAPerM' | 'dBuAPerM' | 'Oe'
   | 'T' | 'mT' | 'uT' | 'nT' | 'pT' | 'dBpT' | 'G' | 'mG'
-export type FieldUnit = MagneticUnit | 'VPerM' | 'dBuVPerM' | 'WPerM2' | 'mWPerCm2' | 'dBWPerM2'
+export type FieldUnit = MagneticUnit | 'VPerM' | 'dBuVPerM' | 'WPerM2' | 'mWPerCm2' | 'dBWPerM2' | 'dBmPerM2'
 
 export const NEAR_FIELD_WARNING = '当前处于近场区，波阻抗不等于 377 Ω，E/H 换算结果仅作远场理论参考！'
 
@@ -60,15 +60,17 @@ export function emField(unit: FieldUnit, value: number, location?: FieldLocation
     case 'WPerM2': magnetic = magneticField('APerM', Math.sqrt(value / Z)); break
     case 'mWPerCm2': magnetic = magneticField('APerM', Math.sqrt(value * (10 / Z))); break
     case 'dBWPerM2': magnetic = magneticField('APerM', 10 ** (value / 20) / Math.sqrt(Z)); break
+    case 'dBmPerM2': magnetic = magneticField('APerM', 10 ** ((value - 30) / 20) / Math.sqrt(Z)); break
     default: magnetic = magneticField(unit, value)
   }
   if (!magnetic) return null
   const VPerM = Z * magnetic.APerM
   const WPerM2 = VPerM * magnetic.APerM
   if (!positive(VPerM, WPerM2, WPerM2 / 10)) return null
+  const dBWPerM2 = 10 * Math.log10(WPerM2)
   return {
     ...magnetic, VPerM, dBuVPerM: 20 * Math.log10(VPerM) + 120,
-    WPerM2, mWPerCm2: WPerM2 / 10, dBWPerM2: 10 * Math.log10(WPerM2),
+    WPerM2, mWPerCm2: WPerM2 / 10, dBWPerM2, dBmPerM2: dBWPerM2 + 30,
     nearFieldM, isNearField, warning: isNearField ? NEAR_FIELD_WARNING : null,
   }
 }

@@ -137,3 +137,37 @@ export function immunityField(unit: FieldPowerUnit, value: number, options: Immu
   if (!positive(distanceM) || !finite(gainDbi)) return null
   return fieldPower(unit, value, Math.sqrt(30) * 10 ** (gainDbi / 20) / distanceM, options)
 }
+
+export interface ImmunityScaleInput {
+  oldPowerW: number
+  oldFieldVPerM?: number
+  newFieldVPerM?: number
+  oldDistanceM?: number
+  newDistanceM?: number
+}
+
+function scaleRatio(before?: number, after?: number) {
+  if (before === undefined && after === undefined) return 1
+  if (before === undefined || after === undefined || !positive(before, after)) return null
+  const ratio = after / before
+  return positive(ratio) ? ratio : null
+}
+
+/** 天线增益不变，未变的场强或距离可成对省略。 */
+export function scaleImmunityPower(input: ImmunityScaleInput) {
+  if (!input || !positive(input.oldPowerW)) return null
+  const { oldPowerW, oldFieldVPerM, newFieldVPerM, oldDistanceM, newDistanceM } = input
+  if (oldFieldVPerM === undefined && oldDistanceM === undefined) return null
+  const field = scaleRatio(oldFieldVPerM, newFieldVPerM)
+  const distance = scaleRatio(oldDistanceM, newDistanceM)
+  if (field === null || distance === null) return null
+  const ratio = (field * distance) ** 2
+  const newPowerW = oldPowerW * ratio
+  if (!positive(ratio, newPowerW)) return null
+  const fieldDeltaDb = 20 * Math.log10(field)
+  const distanceDeltaDb = 20 * Math.log10(distance)
+  return {
+    oldPowerW, newPowerW, newPowerDbm: 10 * Math.log10(newPowerW) + 30,
+    fieldDeltaDb, distanceDeltaDb, totalDeltaDb: fieldDeltaDb + distanceDeltaDb, ratio,
+  }
+}
