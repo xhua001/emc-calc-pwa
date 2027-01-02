@@ -100,6 +100,7 @@ const paModels: Record<string, [number, number, number]> = {
 }
 
 function mhz(value: string, unit: string) {
+  if (unit === 'hz') return Number(value) / 1e6
   return Number(value) * (unit === 'ghz' ? 1000 : unit === 'khz' ? 0.001 : 1)
 }
 
@@ -107,14 +108,14 @@ function specifications(input: string) {
   const src = input.normalize('NFKC').toLowerCase().replace(/[−‐‑–—~～至]/g, '-')
     .replace(/\bto\b/g, '-').replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
   // (70)80-3000(4000) MHz 的标称范围为 80–3000，扩展端点保留在 spec。
-  const band = src.match(/(?<![\d.\-e])(\d+(?:\.\d+)?)\s*([kmg]hz)?\s*-\s*(\d+(?:\.\d+)?)\s*(?:\(\s*\d+(?:\.\d+)?\s*\)\s*)?([kmg]hz)/)
+  const band = src.match(/(?<![\d.\-e])(\d+(?:\.\d+)?)\s*([kmg]?hz)?\s*-\s*(\d+(?:\.\d+)?)\s*(?:\(\s*\d+(?:\.\d+)?\s*\)\s*)?([kmg]?hz)/)
   const power = src.match(/(?<![\d.\-e])(\d+(?:\.\d+)?)\s*(k?)w(?![a-z])/)
-  const range = src.match(/(?<![\d.\-e])(\d+(?:\.\d+)?)\s*(?:v\s*\/\s*m)?\s*-\s*(\d+(?:\.\d+)?)\s*v\s*\/\s*m/)
+  const range = src.match(/(?<![\d.\-e])(\d+(?:\.\d+)?)\s*(?:(k?)v\s*\/\s*m)?\s*-\s*(\d+(?:\.\d+)?)\s*(k?)v\s*\/\s*m/)
   const min = band && mhz(band[1], band[2] ?? band[4])
   const max = band && mhz(band[3], band[4])
   const watts = power && Number(power[1]) * (power[2] ? 1000 : 1)
-  const low = range && Number(range[1])
-  const high = range && Number(range[2])
+  const low = range && Number(range[1]) * ((range[2] ?? range[4]) ? 1000 : 1)
+  const high = range && Number(range[3]) * (range[4] ? 1000 : 1)
   const validBand = min !== null && max !== null && min > 0 && min <= max && Number.isFinite(max)
   const validRange = low !== null && high !== null && low >= 0 && low < high && Number.isFinite(high)
   return {
@@ -154,15 +155,19 @@ function calibration(data: unknown) {
 
 type Row = Omit<EquipmentItem, 'minMHz' | 'maxMHz'>
 
-function identify(value: string) {
+function identifyMain(value: string) {
   const id = compact(value)
+  if (/场强探头|电场探头|field\s*probe|RSS\s*\d|HI[- ]?6|FL\s*70|EP[- ]?60/i.test(value)) return 'probe'
+  if (antennaKeys.some(a => id.includes(a.key)) || /天线|antenna|STLP|BBHA|BBAE|HPBA|EFG|VULP|VULB|SBA\s*\d|喇叭/i.test(value)) return 'antenna'
+  if (/放大器|功放|amplifier|\bPA\b|\b(?:CBA|BBA)(?![a-z])/i.test(value)) return 'pa'
+  return null
+}
+
+function identifyAccessory(value: string) {
   if (/功率(?:探头|传感器)|power\s*(?:probe|sensor|head)|\bRPR\s*\d/i.test(value)) return 'power-probe'
   if (/射频开关|开关矩阵|(?:RF|coaxial)\s*switch|RFSU/i.test(value)) return 'switch'
   if (/定向耦合器|耦合器|coupler|BDC\s*\d/i.test(value)) return 'coupler'
   if (/线缆|射频电缆|同轴电缆|cable/i.test(value)) return 'cable'
-  if (/场强探头|电场探头|field\s*probe|RSS\s*\d|HI[- ]?6|FL\s*70|EP[- ]?60/i.test(value)) return 'probe'
-  if (antennaKeys.some(a => id.includes(a.key)) || /天线|antenna|STLP|BBHA|BBAE|HPBA|EFG|VULP|VULB|SBA\s*\d|喇叭/i.test(value)) return 'antenna'
-  if (/功率放大器|功放|amplifier|\bPA\b|\b(?:CBA|BBA)(?![a-z])/i.test(value)) return 'pa'
   return null
 }
 
@@ -174,7 +179,8 @@ function classify(row: Row, result: EquipmentImportResult) {
   if ((!name && !model && !spec) || /合计|总计|小计|汇总|报价总额|条款|subtotal|grand total|terms and conditions/i.test(name)) return
   // 逐列判别，防止 J 与下一列的首字母 E 合并成 JE，也避免配套设备备注改变主设备类别。
   const fields = [model, name, brand, spec]
-  const kind = fields.map(identify).find(Boolean)
+  const kind = identifyMain(model) ?? identifyMain(name) ?? identifyAccessory(model) ?? identifyAccessory(name)
+    ?? identifyAccessory(brand) ?? identifyMain(brand) ?? identifyAccessory(spec) ?? identifyMain(spec)
   if (!kind) return
   const keys = fields.map(compact)
   const parsed = specifications([spec, name, model].join(' '))
@@ -222,11 +228,29 @@ function classify(row: Row, result: EquipmentImportResult) {
 
 const headers = {
   name: /^(?:(?:仪器)?设备名称|仪器名称|产品名称|名称|(?:equipment|item|product)?name|equipment|description|item)$/i,
-  spec: /^(?:(?:主要)?(?:技术)?(?:规格(?:说明|描述|参数)?|参数|指标)|频率范围|频段|(?:technical)?spec(?:s|ifications?)?|specsnote|parameters?)$/i,
+  spec: /^(?:(?:主要)?(?:技术)?(?:规格(?:说明|描述|参数)?|参数|指标)|(?:工作)?(?:频率|频段)(?:范围)?|(?:场强|测量)?量程|(?:额定|输出)?功率|(?:technical)?spec(?:s|ifications?)?|specsnote|parameters?|frequency(?:range|band)?|(?:field|measurement)?range|(?:rated|output)?power)$/i,
   brand: /^(?:品牌|厂商|制造商|厂家|生产厂家|brand|make|manufacturer)$/i,
   model: /^(?:设备型号|型号|型号规格|规格型号|model(?:no|number)?|type)$/i,
   assetCode: /^(?:资产编号|设备编号|assetcode)$/i,
   serialNo: /^(?:序列号|serialno|sn)$/i,
+}
+
+type SingleColumn = Exclude<keyof typeof headers, 'spec'>
+type Columns = Partial<Record<SingleColumn, number>> & { spec: number[] }
+
+function expandMerges(sheet: XLSX.WorkSheet, range: XLSX.Range) {
+  for (const { s, e } of sheet['!merges'] ?? []) {
+    const first = sheet[XLSX.utils.encode_cell(s)]
+    if (first?.v == null || first.v === '') continue
+    // 限制在已检查的有效区域内，保留合并区内原有的非空值（包括 0）。
+    for (let r = Math.max(s.r, range.s.r); r <= Math.min(e.r, range.e.r); r++) {
+      for (let c = Math.max(s.c, range.s.c); c <= Math.min(e.c, range.e.c); c++) {
+        const address = XLSX.utils.encode_cell({ r, c })
+        const cell = sheet[address]
+        if (cell?.v == null || cell.v === '') sheet[address] = { t: first.t, v: first.v }
+      }
+    }
+  }
 }
 
 function scanSheet(sheet: XLSX.WorkSheet, result: EquipmentImportResult) {
@@ -236,29 +260,48 @@ function scanSheet(sheet: XLSX.WorkSheet, result: EquipmentImportResult) {
     result.warnings.push('工作表区域过大，请缩小有效区域 / Sheet range too large')
     return
   }
+  expandMerges(sheet, range)
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, blankrows: false, defval: '' })
-  let columns: Partial<Record<keyof typeof headers, number>> = {}
+  let columns: Columns | undefined
+  let previousHeader = false
   for (const row of rows) {
     const cells = row.map(text)
     if (/^(?:商务条款|付款方式|报价说明|terms and conditions|payment terms)/i.test(cells.find(Boolean) ?? '')) {
-      columns = {}
+      columns = undefined
+      previousHeader = false
       continue
     }
-    const candidate: typeof columns = {}
+    const candidate: Columns = { spec: [] }
     cells.forEach((cell, i) => {
       const names = cell.normalize('NFKC').replace(/[\s._:：]+/g, '').split(/[\/()]/)
       for (const key of Object.keys(headers) as (keyof typeof headers)[]) {
-        if (names.some(s => headers[key].test(s))) candidate[key] = i
+        if (!names.some(s => headers[key].test(s))) continue
+        if (key === 'spec') candidate.spec.push(i)
+        else candidate[key] = i
       }
     })
-    if ((candidate.name !== undefined || candidate.model !== undefined) && Object.keys(candidate).length >= 2) {
-      columns = candidate
+    const hasIdentity = candidate.name !== undefined || candidate.model !== undefined
+    const hasOtherColumn = candidate.spec.length > 0 || Object.keys(candidate).length > 2
+    // 两行表头的上层可能横跨多个规格列，下层仅有部分可识别的子标题。
+    if (previousHeader && columns && (hasIdentity || candidate.spec.length) &&
+        (candidate.name === columns.name || (candidate.name === undefined && !cells[columns.name ?? -1])) &&
+        (candidate.model === columns.model || (candidate.model === undefined && !cells[columns.model ?? -1]))) {
+      const spec = [...new Set([...columns.spec, ...candidate.spec])].sort((a, b) => a - b)
+      columns = { ...columns, ...candidate, spec }
       continue
     }
-    const get = (key: keyof typeof headers) => cells[columns[key] ?? -1] ?? ''
+    if (hasIdentity && hasOtherColumn) {
+      columns = candidate
+      previousHeader = true
+      continue
+    }
+    previousHeader = false
+    const active = columns
+    if (!active) continue
+    const get = (key: SingleColumn) => cells[active[key] ?? -1] ?? ''
     const name = get('name')
     const model = get('model')
-    const spec = get('spec')
+    const spec = active.spec.map(i => cells[i]).filter(Boolean).join(' ')
     const brand = get('brand')
     if (!model && !spec && !brand) continue
     classify({ name, model, spec, brand, assetCode: get('assetCode'), serialNo: get('serialNo') }, result)
@@ -341,7 +384,8 @@ export function parseLimsEquipmentJson(jsonTextOrArray: string | unknown[]) {
     if (/维修|repair|maintenance/i.test(assetStatus)) warn('设备维修中 / Under repair')
     else if (item.is_active === false || /停用|禁用|报废|inactive|disabled|retired|out.of.service/i.test(assetStatus)) {
       warn('设备停用 / Equipment disabled')
-    } else if (assetStatus === '校准中') warn('设备校准中 / Under calibration')
+    } else if (/校准中|under[ _-]?calibration|calibrating|^calibration$/i.test(assetStatus)) warn('设备校准中 / Under calibration')
+    else if (/^inactive$/i.test(calState)) warn('校准信息未核验 / 缺少校准日期 (INACTIVE) / Calibration unverified or date missing')
     const validRatio = ratio !== null && vswr('vswr', ratio) !== null
     if (!validRatio && item.vswr != null) warn('驻波比无效 / Invalid VSWR')
     classify({ assetCode, name, model, serialNo: text(item.serial_no), brand: text(item.manufacturer),

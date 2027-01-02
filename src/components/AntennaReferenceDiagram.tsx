@@ -93,12 +93,12 @@ export function AntennaReferenceDiagram({
         </>}
       </g>
       <g className="dimension">
-        <path d={`M${x} 29V115L${target} ${targetY}V29M32 115H${x}M${target} ${targetY}H388`} strokeDasharray="4 4" opacity=".65"/>
+        <path d={`M${x} 29V115L${target} ${targetY}V68M${target} 44V29M32 115H${x}M${target} ${targetY}H388`} strokeDasharray="4 4" opacity=".65"/>
         <path d={`M${x} 36H${target}`} {...both}/>
         <path d="M32 115V220" {...both}/><path d={`M388 ${targetY}V220`} {...both}/>
         <path d={`M${x} 115V59H48`} stroke="var(--danger)" strokeWidth="1.3"/>
-        {polarization !== 'V' && <path d="M358 36H404" {...both}/>}
-        {polarization !== 'H' && <path d="M381 13V59" {...both}/>}
+        {polarization !== 'V' && <path d="M358 44H404" {...both}/>}
+        {polarization !== 'H' && <path d="M381 21V67" {...both}/>}
       </g>
       <g stroke="var(--danger)" strokeWidth="2" fill="var(--card)">
         <circle cx={x} cy="115" r="8"/>
@@ -110,8 +110,8 @@ export function AntennaReferenceDiagram({
         <text transform="translate(21 167) rotate(-90)">hₜ {metres(antennaHeightM)}</text>
         <text transform={`translate(405 ${167+dy/2}) rotate(-90)`}>hᵣ {metres(dutHeightM)}</text>
         <text x="46" y="53" textAnchor="start" className="ref-label">{label}</text>
-        <text x="382" y="76">E · {polarization}</text>
-        <text x="302" y={efg ? 65 : 91+dy}>{aim}</text>
+        <text x="381" y="15">E · {polarization}</text>
+        <text x={target} y="61">{aim}</text>
         <text x="321" y={131+dy}>DUT</text>
         {lp && <text x="54" y="194" textAnchor="start">Δ {t('相位中心', 'Phase center')}</text>}
         <text x="210" y="248">{t('金属参考地', 'Metal reference ground')}</text>

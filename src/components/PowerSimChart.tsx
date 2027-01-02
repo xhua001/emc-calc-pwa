@@ -19,6 +19,18 @@ const seriesKey = (s: SimulationSeries) => s.distanceM + ' m ' + s.polarization
 const label = (f: number) => f >= 1000 ? f / 1000 + ' GHz' : f + ' MHz'
 const tick = (n: number) => Number.isFinite(n) ? String(Number(n.toPrecision(3))) : '—'
 
+// Scale labels only. Keep the plot and cursor calculations in the original units.
+export function powerAxis(maxW: number) {
+  const divisor = maxW >= 1e6 ? 1e6 : maxW >= 1e3 ? 1e3 : 1
+  const unit = divisor === 1e6 ? 'MW' : divisor === 1e3 ? 'kW' : 'W'
+  function format(watts: number) {
+    const value = watts / divisor
+    const label = tick(value)
+    return label.length > 7 ? value.toExponential(1).replace('e+', 'e') : label
+  }
+  return { unit, format }
+}
+
 export interface DetailRow {
   series: SimulationSeries
   point: SimulationPoint
@@ -108,9 +120,10 @@ function geometry({ result, envelope }: ChartProps, width: number, logX: boolean
   }
   const y = (v: number) => bottom - (transform(v) - min) / (max - min) * (bottom - top)
   const count = scale === 'log' ? Math.min(5, max - min) : 4
+  const power = scale === 'dbm' ? { unit: 'dBm', format: tick } : powerAxis(scale === 'log' ? 10 ** max : max)
   const gridY = Array.from({ length: count + 1 }, (_, i) => {
     const value = min + (max - min) * (i / count)
-    return { pos: bottom - (bottom - top) * i / count, text: scale === 'log' ? tick(10 ** value) : tick(value) }
+    return { pos: bottom - (bottom - top) * i / count, text: power.format(scale === 'log' ? 10 ** value : value) }
   })
   const gridX: { pos: number; text: string }[] = []
   function addTick(f: number) {
@@ -142,7 +155,7 @@ function geometry({ result, envelope }: ChartProps, width: number, logX: boolean
     (i && bands[i - 1].end === start ? 'V' + y(power) : 'M' + x(start) + ',' + y(power)) + 'H' + x(end)).join('')
   const exceeded = samples.map((_, i) => result.series.some(s => s.points[i].paExceeded) ?
     'M' + xs[i] + ',' + (bottom - 4) + 'v4' : '').join('')
-  return { right, xs, x, gridX, gridY, curves, steps, exceeded, high, bands, y }
+  return { right, xs, x, gridX, gridY, unit: power.unit, curves, steps, exceeded, high, bands, y }
 }
 
 // The nearest sample in screen space is also the nearest one on the selected axis.
@@ -216,10 +229,14 @@ export function PowerSimChart({ result, envelope }: ChartProps) {
     </div>
     <svg ref={svg} className="sim-plot" viewBox={'0 0 ' + width + ' ' + height} preserveAspectRatio="none"
       role="img" aria-label={t('功率随频率变化，横轴 MHz，水平实线，垂直虚线', 'Power vs frequency in MHz. Solid horizontal polarization, dashed vertical polarization.')}
-      onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); inspect(e) }} onPointerMove={inspect}>
+      onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); inspect(e) }}
+      onPointerMove={e => {
+        if (e.pointerType === 'mouse' && e.buttons === 0) return
+        inspect(e)
+      }}>
       {near && shown('near') && <rect x={left} y={top} height={bottom - top}
         width={(near.nearFieldUpperMHz >= g.high ? g.right : g.x(near.nearFieldUpperMHz)) - left} fill="#fbbf24" opacity=".19"/>}
-      <text x={0} y={16}>{t('功率', 'Power')} · {scale === 'dbm' ? 'dBm' : 'W'}</text>
+      <text x={0} y={16}>{t('功率', 'Power')} · {g.unit}</text>
       {g.gridY.map(t => <g key={t.pos}>
         <path d={'M' + left + ' ' + t.pos + 'H' + g.right} stroke="var(--border)"/>
         <text x={left - 7} y={t.pos + 4} textAnchor="end">{t.text}</text>

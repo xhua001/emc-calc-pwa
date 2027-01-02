@@ -11,35 +11,67 @@ export function parseLimsParams(url = typeof window === 'undefined' ? '' : windo
   return { isEmbedded: param('embed') === 'lims', lang: lang === 'en' || lang === 'zh' ? lang : undefined } as const
 }
 
-// 默认同源。跨域嵌入只允许调用方明确配置的父站 origin，不信任 URL 传入的来源。
-function parentOrigin(trustedOrigin?: string) {
-  if (typeof window === 'undefined' || !window.parent || window.parent === window) return null
-  const origin = trustedOrigin ?? window.location.origin
+// 仅接受完整 HTTP(S) origin，禁止通配符、路径和不透明来源。
+function validOrigin(origin: unknown): origin is string {
+  if (typeof origin !== 'string') return false
   try {
     const url = new URL(origin)
-    return /^https?:$/.test(url.protocol) && url.origin === origin ? origin : null
+    return /^https?:$/.test(url.protocol) && url.origin === origin
   } catch {
-    return null
+    return false
   }
 }
 
-export function subscribeLimsMessages(onEquipment: (rows: unknown[]) => void, trustedOrigin?: string) {
-  const origin = parentOrigin(trustedOrigin)
-  if (!origin || typeof onEquipment !== 'function') return () => {}
+export const DEFAULT_LIMS_ORIGINS = Object.freeze([...new Set([
+  typeof window !== 'undefined' ? window.location.origin : undefined,
+  'https://lims.willing01.site',
+  import.meta.env?.VITE_LIMS_ORIGIN,
+].filter(validOrigin))])
+
+const verifiedParents = new WeakMap<Window, string>()
+const parentOrigins = new WeakMap<Window, ReadonlySet<string>>()
+
+function defaultOrigins() {
+  // 模块也可能在无 window 的环境中预加载。
+  return new Set([window.location.origin, ...DEFAULT_LIMS_ORIGINS].filter(validOrigin))
+}
+
+export function subscribeLimsMessages(onEquipment: (rows: unknown[]) => void, trustedOrigins?: string | readonly string[]) {
+  if (typeof window === 'undefined' || !window.parent || window.parent === window ||
+      typeof onEquipment !== 'function') return () => {}
+  const frame = window
+  const parent = frame.parent
+  const origins = trustedOrigins === undefined ? defaultOrigins() :
+    new Set((typeof trustedOrigins === 'string' ? [trustedOrigins] : trustedOrigins).filter(validOrigin))
+  parentOrigins.set(parent, origins)
+  if (!origins.has(verifiedParents.get(parent) ?? '')) verifiedParents.delete(parent)
   function receive(event: MessageEvent) {
-    if (event.source !== window.parent || event.origin !== origin ||
+    if (event.source !== parent || !origins.has(event.origin) ||
         event.data?.type !== 'LIMS_LOAD_EQUIPMENT' || !Array.isArray(event.data.payload)) return
+    verifiedParents.set(parent, event.origin)
     onEquipment(event.data.payload)
   }
-  window.addEventListener('message', receive)
-  return () => window.removeEventListener('message', receive)
+  frame.addEventListener('message', receive)
+  return () => {
+    frame.removeEventListener('message', receive)
+    if (parentOrigins.get(parent) === origins) parentOrigins.delete(parent)
+  }
 }
 
-export function postSimResultToLims(payload: unknown, trustedOrigin?: string) {
-  const origin = parentOrigin(trustedOrigin)
-  if (!origin || !payload || typeof payload !== 'object') return false
+export function postSimResultToLims(payload: unknown, targetOrigin?: string) {
+  if (typeof window === 'undefined' || !window.parent || window.parent === window ||
+      !payload || typeof payload !== 'object') return false
+  const parent = window.parent
+  const origin = targetOrigin ?? verifiedParents.get(parent)
+  if (origin !== undefined && !validOrigin(origin)) return false
+  // 未握手时优先使用浏览器提供的直接父源，仍须匹配白名单。
+  const allowed = parentOrigins.get(parent) ?? defaultOrigins()
+  const ancestor = window.location.ancestorOrigins?.[0]
+  if (!origin && (!allowed.size || (ancestor && !allowed.has(ancestor)))) return false
+  const target = origin ?? ancestor
   try {
-    window.parent.postMessage({ type: 'EMC_SIM_RESULT', payload }, origin)
+    // 无父源信息时仅向同一父窗口逐一指定目标，浏览器只投递给匹配的源。
+    for (const to of target ? [target] : allowed) parent.postMessage({ type: 'EMC_SIM_RESULT', payload }, to)
     return true
   } catch {
     return false
@@ -93,7 +125,7 @@ export function buildLimsExportPayload(result: PowerSimulationResult, metadata: 
     equipment: assetCodes.map(asset_code => ({ asset_code })),
     conditions: { ...conditions, polarizations: [...polarizations], targetFieldsVPerM: [...fields],
       antennaModels: [...antennas], spliceFreqsMHz: result.spliceFreqsMHz },
-    worst: summary.worst,
+    worst: { ...summary.worst, paRecommendedW: summary.worst.recommendedPaW, paForwardW: summary.worst.pepPowerW },
     checks: {
       pa: verdict(summary.paExceededCount, paChecked, total),
       antenna: verdict(summary.antennaPowerExceededCount, antennaChecked, total),

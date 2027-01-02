@@ -79,7 +79,8 @@ export const RADIATED_IMMUNITY_STANDARDS: readonly RadiatedImmunityStandard[] = 
     standard: 'IEC 61000-4-3 Ed 4.0', ...industry('commercial'), scope: commercialProducts,
     frequency: bilingual('> 80 MHz，上限由产品族委员会确定', '> 80 MHz, upper bound set by the product family committee'),
     level: bilingual('1–30 V/m', '1–30 V/m'), modulation: typicalAm,
-    calibration: bilingual('替代法，CW 标定场强为目标的 1.8 倍', 'Substitution, CW calibration at 1.8 × target field'),
+    calibration: bilingual('替代法（1× 目标场强 CW 标定均匀域，1.8× CW 校核功放线性度）',
+      'Substitution (CW UFA calibration at 1× target; PA linearity check at 1.8× / 80% AM peak)'),
     distance: bilingual('至少 1 m，推荐 3 m', 'Minimum 1 m, preferably 3 m'),
   },
   {

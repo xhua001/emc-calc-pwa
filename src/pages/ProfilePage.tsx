@@ -6,6 +6,8 @@ import { tools, type ToolId } from '../data/toolCatalog'
 import type { LocalData, Settings } from '../utils/storage'
 
 const offlineEn: Record<string, string> = {
+  '单文件离线版已就绪，可在本机无网环境使用。': 'Single-file offline build is ready; works without network.',
+  '客户端已内置全部离线资源，无需联网即可使用。': 'The app includes all resources for offline use.',
   '开发环境未注册离线服务。': 'Offline service is disabled in development.',
   '当前环境不支持离线缓存，请使用支持 PWA 的浏览器和安全连接。': 'Offline caching requires a PWA browser and secure connection.',
   '离线资源已缓存，可在本机使用。': 'Offline resources are cached on this device.',

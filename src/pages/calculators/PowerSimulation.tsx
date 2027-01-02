@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Copy, Download, FileUp, RotateCcw, Trash2 } from 'lucide-react'
-import type { RecordResult } from '../../components/CalculatorShell'
+import { useFileExport, type RecordResult } from '../../components/CalculatorShell'
 import { Choices, ErrorHint, FormulaField, Panel, Warning, numberOf, useDisplay, useInput } from '../../components/FormulaField'
 import { PowerDetails, PowerSimChart, type DetailRow } from '../../components/PowerSimChart'
 import { AntennaReferenceDiagram } from '../../components/AntennaReferenceDiagram'
-import { EquipmentImportModal, antennaPreset, bandGroups, equipmentMessage, type EquipmentAssembly } from '../../components/EquipmentImportModal'
+import { EquipmentImportModal, antennaPreset, bandGroups, equipmentMessage, readDelimitedFile, type EquipmentAssembly } from '../../components/EquipmentImportModal'
 import { FIELD_PROBES } from '../../data/fieldProbes'
 import { useI18n } from '../../i18n'
 import { buildLimsExportPayload, postSimResultToLims, subscribeLimsMessages } from '../../utils/limsBridge'
@@ -64,6 +65,19 @@ function importedChoice({ item, slot }: EquipmentAssembly['antennas'][number], m
     typicalNote: item.curveSource === 'preset' ? preset?.typicalNote : undefined, maxPowerW: item.maxPowerW ?? undefined }
 }
 
+function tableWarning(warning: string, t: Translate) {
+  const row = warning.match(/^第\s*(\d+)\s*行(.*)$/)
+  const reason = row?.[2] ?? warning
+  const messages: Record<string, string> = {
+    '频率单位仅支持 MHz 或 GHz，已跳过': 'Unsupported unit. Use MHz or GHz. Row skipped.',
+    '频率或列数无效，已跳过': 'Invalid frequency or column count. Row skipped.',
+    '天线数据格式无效，已跳过': 'Invalid antenna data. Row skipped.',
+    '驻波比或损耗无效，已跳过': 'Invalid VSWR or loss. Row skipped.',
+    '频率重复，已使用最后一条有效数据': 'Duplicate frequency. Last valid value used.',
+  }
+  return messages[reason] ? t(warning, (row ? 'Row ' + row[1] + ' · ' : '') + messages[reason]) : warning
+}
+
 function useSource() {
   const { t } = useI18n()
   const importId = useRef(0)
@@ -101,7 +115,7 @@ function useSource() {
   const edges = [first, cut1.value, cut2.value, last]
   function fitFirst(a: AntennaChoice) {
     start.set(String(a.minMHz))
-    const end = a.maxMHz < cut2.value || a.minMHz >= kit[0].maxMHz ? a.maxMHz : Math.min(a.maxMHz, kit[0].maxMHz)
+    const end = a.minMHz >= kit[0].maxMHz ? a.maxMHz : Math.min(a.maxMHz, kit[0].maxMHz)
     cut1.set(String(end))
   }
   function apply({ antennas, single: one }: EquipmentAssembly) {
@@ -186,7 +200,7 @@ function useSource() {
     setBusy(true)
     setNotice(null)
     try {
-      const body = await file.text()
+      const body = await readDelimitedFile(file)
       if (current !== request.current) return
       // Keep explicit choices made before the first upload, never inherit a prior table's units.
       setDraft(prev => ({ ...(prev.text.trim() ? emptyDraft : prev),
@@ -305,8 +319,7 @@ function useSource() {
         {busy ? t('正在读取…', 'Reading…') : <>{t('已解析频点', 'Parsed points')} · {parsed.points.length}
           {!!parsed.points.length && ' · ' + parsed.points[0].freqMHz + '–' + parsed.points.at(-1)!.freqMHz + ' MHz'}
           {!!parsed.warnings.length && <details open><summary>{parsed.warnings.length} {t('条导入警告', 'warnings')}</summary>
-            <div className="sim-warnings">{parsed.warnings.map(w => <p key={w}>{t(w, 'Row ' + w.match(/\d+/)?.[0] + (w.includes('重复') ? ' duplicate, last valid value used' :
-              w.includes('驻波') ? ' invalid VSWR or loss, skipped' : w.includes('单位') ? ' unsupported unit, skipped' : ' invalid data, skipped'))}</p>)}</div></details>}</>}
+            <div className="sim-warnings">{parsed.warnings.map(w => <p key={w}>{tableWarning(w, t)}</p>)}</div></details>}</>}
       </div>
       <div className="grid">
         <label className="single">{t('天线名称', 'Antenna name')}<input placeholder={t('型号或序列号', 'Model or serial number')} value={draft.model} onChange={e => edit({ model: e.target.value })}/></label>
@@ -641,16 +654,21 @@ function localWarnings(result: PowerSimulationResult, t: Translate) {
     if (w.startsWith(ANTENNA_REFERENCE_NOTE) || w.includes(' / Outside probe')) return []
     if (w.startsWith('近场')) return [(near ? '1 m · < ' + near.nearFieldUpperMHz.toFixed(1) + ' MHz · ' : '') +
       t(w, 'Near-field estimates are for PA selection only. Use measured net power from ISO 11452-2 substitution calibration.')]
-    if (w.includes('已截断至')) return [t(w, w.replace('已截断至', 'clipped to'))]
+    const clipped = w.match(/^(.*?)\s*已截断至\s*(.+)$/)
+    if (clipped) {
+      const model = clipped[1].replace('锥形振子', 'biconical elements')
+      return [t(w, (model || 'Antenna') + ' frequency range clipped to ' + clipped[2])]
+    }
     if (w.startsWith('部分频点未配置')) return [t(w, 'No PA check at frequencies without ratings.')]
     if (w.startsWith('部分频点缺少')) return [t(w, 'No antenna check at frequencies without power limits.')]
     if (w.startsWith('存在双径')) return [t(w, 'Deep two-ray null detected. Field factor limited to a minimum of 0.1.')]
-    return [t(w, 'Filtering may change the envelope. Allow extra peak headroom.')]
+    if (w.startsWith('滤波可能引起包络起伏')) return [t(w, 'Filtering may change the envelope. Allow extra peak headroom.')]
+    return [w]
   })
 }
 
 function useReport(result: PowerSimulationResult | null, config: PowerSimulationConfig, modulation: string,
-  source: ReturnType<typeof useSource>) {
+  source: ReturnType<typeof useSource>, assetAlerts: string[]) {
   const { t } = useI18n()
   const fmt = useDisplay()
   if (!result) return null
@@ -689,7 +707,7 @@ function useReport(result: PowerSimulationResult | null, config: PowerSimulation
       fmt(s.probeMaxPeakFieldVPerM) + ' > ' + probe.maxVPerM + ' V/m')
   }
   const warnings = localWarnings(result, t)
-  const exportWarnings = [...source.notes, ...warnings, ...issues]
+  const exportWarnings = [...source.notes, ...warnings, ...issues, ...assetAlerts]
   const field = config.targetFieldSegments?.length
     ? config.targetFieldSegments.map(b => b.minMHz + '–' + b.maxMHz + ' MHz ' + b.targetFieldVPerM + ' V/m').join(', ')
     : samples[0].targetFieldVPerM + ' V/m'
@@ -737,7 +755,7 @@ function DetailPanel({ result, copy, assetCodes }: { result: PowerSimulationResu
   const [post, setPost] = useState<boolean>()
   const [filter, setFilter] = useState<'all' | 'alerts' | 'key'>('all')
   const [page, setPage] = useState(0)
-  const [failed, setFailed] = useState(false)
+  const { exportFile, feedback } = useFileExport()
   const pageSize = 60
   const rows = useMemo(() => {
     const list: DetailRow[] = []
@@ -761,20 +779,13 @@ function DetailPanel({ result, copy, assetCodes }: { result: PowerSimulationResu
   const current = Math.max(0, Math.min(page, pages - 1))
   function download(lims: boolean) {
     setPost(undefined)
-    try {
-      const payload = lims ? buildLimsExportPayload(result, { assetCodes }) : null
-      const content = lims ? payload && JSON.stringify(payload, null, 2) : exportSimulationCsv(result, lang)
-      if (!content) return setFailed(true)
+    if (lims) {
+      const payload = buildLimsExportPayload(result, { assetCodes })
       if (payload) setPost(postSimResultToLims(payload))
-      const type = lims ? 'application/json' : 'text/csv;charset=utf-8'
-      const url = URL.createObjectURL(new Blob([content], { type }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = lims ? 'ISO11452-2-LIMS.json' : t('ISO11452-2-功放仿真.csv', 'ISO11452-2-Power.csv')
-      document.body.appendChild(link)
-      try { link.click(); setFailed(false) }
-      finally { link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) }
-    } catch { setFailed(true) }
+      void exportFile(payload && JSON.stringify(payload, null, 2), 'ISO11452-2-LIMS.json')
+    } else {
+      void exportFile(exportSimulationCsv(result, lang), t('ISO11452-2-功放仿真.csv', 'ISO11452-2-Power.csv'))
+    }
   }
   return <Panel title={t('仿真明细', 'Simulation details')} aside={<small>{rows.length} {t('行', 'rows')}</small>}>
     <Choices<typeof filter> label={t('明细筛选', 'Filter rows')} value={filter} onChange={v => { setFilter(v); setPage(0) }}
@@ -794,8 +805,8 @@ function DetailPanel({ result, copy, assetCodes }: { result: PowerSimulationResu
     </div>
     <p>{t('导出包含全部距离与极化，筛选只影响表格。复制摘要时会写入计算历史。', 'Exports include all distances and polarizations. Filters only affect this table. Copying also saves to history.')}</p>
     {post !== undefined && <p role="status">{post ? t('已向父窗口发送结果，尚未确认接收。', 'Posted to parent. Receipt is unconfirmed.')
-      : t('未向 LIMS 发送，回传需要同源父窗口。', 'No LIMS post. A same-origin parent is required.')}</p>}
-    {failed && <p className="hint error" role="alert">{t('无法导出明细，请检查浏览器下载权限。', 'Export failed. Check browser download permissions.')}</p>}
+      : t('未向 LIMS 发送，请检查父窗口及允许的来源。', 'No LIMS post. Check the parent window and allowed origins.')}</p>}
+    {feedback}
   </Panel>
 }
 
@@ -812,9 +823,17 @@ export function PowerSimulation({ record, initial }: { record: RecordResult; ini
   const results = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const [assetWarnings, setAssetWarnings] = useState<string[]>([])
-  const assetCodes = [...new Set([...conditions.equipment, ...source.active.map(a => a.imported)]
-    .flatMap(item => item?.assetCode ? [item.assetCode] : []))]
-  const alerts = assetWarnings.filter(w => assetCodes.some(code => w.startsWith(code + ' ')))
+  const assets = [...conditions.equipment, ...source.active.map(a => a.imported)]
+  const assetCodes = [...new Set(assets.flatMap(item => item?.assetCode ? [item.assetCode] : []))]
+  const alerts = assetCodes.flatMap(code => {
+    const warnings = assetWarnings.filter(w => w.startsWith(code + ' '))
+    // A repair or disabled status can take precedence over the missing-date warning on import.
+    const inactive = assets.some(item => item?.assetCode === code && item.calState?.toUpperCase() === 'INACTIVE')
+    if (inactive && !warnings.some(w => w.includes('(INACTIVE)'))) {
+      warnings.push(code + ' 缺少校准日期 (INACTIVE) / Missing calibration date (INACTIVE)')
+    }
+    return warnings.map(w => equipmentMessage(w, t))
+  })
   function apply(assembly: EquipmentAssembly) {
     const updated = [...assembly.antennas.map(a => a.item), ...assembly.pa.map(b => b.item),
       assembly.probe, ...assembly.accessories].flatMap(a => a?.assetCode ? [a.assetCode] : [])
@@ -833,7 +852,7 @@ export function PowerSimulation({ record, initial }: { record: RecordResult; ini
     error = t('超出当前电缆频率上限，请更换型号或关闭联动。', 'Change or disable the cable model. Frequency exceeds its limit of ') + conditions.maxGHz + ' GHz'
   }
   const result = error ? null : runPowerSimulation({ ...config, segments: source.segments, interpolation: source.interpolation })
-  const report = useReport(result, config, conditions.modulation, source)
+  const report = useReport(result, config, conditions.modulation, source, alerts)
   const invalid = error || (config.targetFieldSegments?.length
     ? t('请检查分段场强是否覆盖全部频点，并核对调制与天线数据。', 'Check field coverage, modulation and antenna data.')
     : t('无法仿真。请检查天线覆盖、损耗与调制参数。AM 为 0–100%，脉宽不得超过周期，峰均比须非负。',
@@ -848,11 +867,15 @@ export function PowerSimulation({ record, initial }: { record: RecordResult; ini
       <button className="link" onClick={() => settings.current?.scrollIntoView()}>{t('调整工况', 'Settings')}</button>
       <button className="link" disabled={!result} onClick={() => results.current?.scrollIntoView()}>{t('查看曲线', 'View chart')}</button>
     </div>
-    {modal && <EquipmentImportModal key={modal.key} rows={modal.rows} onClose={() => setModal(undefined)} onApply={apply}/>}
+    {/* LIMS can push equipment while the calculator is hidden behind an embedded tab. */}
+    {modal && createPortal(
+      <EquipmentImportModal key={modal.key} rows={modal.rows} onClose={() => setModal(undefined)} onApply={apply}/>,
+      document.body,
+    )}
     <div className="sim-workbench iso-workbench">
       <div className="stack sim-config" ref={settings}>
         {!!assetCodes.length && <div className="sim-note">{t('参与资产', 'Active assets')} · {assetCodes.join(' / ')}</div>}
-        {alerts.map(w => <Warning key={w} text={equipmentMessage(w, t)}/>)}
+        {alerts.map(w => <Warning key={w} text={w}/>)}
         {source.controls}
         <ReferencePanel source={source} config={config}/>
         {conditions.probeControls}
@@ -869,11 +892,11 @@ export function PowerSimulation({ record, initial }: { record: RecordResult; ini
         </> : <ErrorHint>{invalid}</ErrorHint>}
       </div>
       <div className="stack iso-results" ref={results}>
-        {result && report ? <>
+        {result && report && <>
           <PowerSimChart result={result} envelope={envelope}/>
           <DetailPanel result={{ ...result, warnings: report.exportWarnings }} assetCodes={assetCodes}
             copy={() => record(title, title + '\n' + report.summary, true)}/>
-        </> : <ErrorHint>{invalid}</ErrorHint>}
+        </>}
       </div>
     </div>
   </div>

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, BookOpen, ChevronDown, Copy, RotateCcw, Save, Star } from 'lucide-react'
 import { useI18n } from '../i18n'
+import { copyText } from '../utils/storage'
 import { tools, type ToolId } from '../data/toolCatalog'
 
 export type RecordResult = (title: string, text: string, copy: boolean) => void
@@ -18,6 +19,40 @@ export function Favorite({ id, favorites, toggleFavorite }: FavoriteProps & { id
   </button>
 }
 
+// Native WebViews can silently discard blob downloads. Copy the full export without adding it to history.
+export function useFileExport() {
+  const { t } = useI18n()
+  const [status, setStatus] = useState<'copied' | 'copyError' | 'failed'>()
+  async function exportFile(content: string | null, filename: string) {
+    if (!content) return setStatus('failed')
+    setStatus(undefined)
+    try {
+      if ((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) {
+        setStatus(await copyText(content) ? 'copied' : 'copyError')
+        return
+      }
+      const type = filename.endsWith('.json') ? 'application/json' : 'text/csv;charset=utf-8'
+      const link = document.createElement('a')
+      const url = URL.createObjectURL(new Blob([content], { type }))
+      try {
+        link.href = url
+        link.download = filename
+        document.body.appendChild(link)
+        link.click()
+      } finally {
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch { setStatus('failed') }
+  }
+  const feedback = status === 'copied'
+    ? <p role="status">{t('导出内容已复制到剪贴板，请粘贴保存。', 'Export copied to the clipboard. Paste it to save.')}</p>
+    : status && <p className="hint error" role="alert">{status === 'copyError'
+      ? t('复制失败，请检查剪贴板权限。', 'Copy failed. Check clipboard permissions.')
+      : t('导出失败，请检查数据和下载权限。', 'Export failed. Check data and download permissions.')}</p>
+  return { exportFile, feedback }
+}
+
 export function RecordPanel({ title, record, children }: {
   title: string; record: RecordResult; children: ReactNode
 }) {
@@ -33,8 +68,9 @@ export function RecordPanel({ title, record, children }: {
       return
     }
     // Only the active form is mounted. Read its labeled values in display order.
-    const lines = Array.from(container.querySelectorAll<HTMLElement>('[data-record]'), el => el.dataset.record)
-      .filter((line, i, all) => !line?.startsWith('【') || (all[i + 1] && !all[i + 1]?.startsWith('【')))
+    const lines = Array.from(container.querySelectorAll<HTMLElement>('[data-record]'))
+      .filter((el, i, all) => el.tagName !== 'H2' || (all[i + 1] && all[i + 1].tagName !== 'H2'))
+      .map(el => el.dataset.record)
     const summary = container.querySelector<HTMLElement>('[data-summary]')?.dataset.summary
     record(title, [title, ...(summary ? [summary] : lines)].join('\n'), copy)
   }

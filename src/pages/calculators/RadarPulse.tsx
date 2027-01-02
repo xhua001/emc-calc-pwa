@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Copy, Download, Info } from 'lucide-react'
 import { AntennaReferenceDiagram } from '../../components/AntennaReferenceDiagram'
-import type { RecordResult } from '../../components/CalculatorShell'
+import { powerAxis } from '../../components/PowerSimChart'
+import { useFileExport, type RecordResult } from '../../components/CalculatorShell'
 import { Choices, ErrorHint, FormulaField, Panel, numberOf, useInput } from '../../components/FormulaField'
 import { FIELD_PROBES } from '../../data/fieldProbes'
 import { RADAR_PULSE_ANTENNAS } from '../../data/schwarzbeckAntennas'
@@ -207,7 +208,7 @@ function Report({ result, bands, record }: ReportProps) {
   const { lang, t } = useI18n()
   const { conditions: c, points, worst: w, dutyCycle, peakToAvgDb, cwScaleUpDb } = result
   const { fieldProbe: probe, paPeakRatedW: rated } = c
-  const [downloadError, setDownloadError] = useState(false)
+  const { exportFile, feedback } = useFileExport()
   const paFail = points.some(p => p.paExceeded)
   const antPeak = points.some(p => p.antennaPeakExceeded)
   const antAvg = points.some(p => p.antennaAvgExceeded)
@@ -272,21 +273,7 @@ function Report({ result, bands, record }: ReportProps) {
     ...(near ? [nearMessage] : []),
   ].join('\n')
   function download() {
-    const csv = exportRadarPulseCsv(result, lang)
-    if (!csv) return setDownloadError(true)
-    const link = document.createElement('a')
-    try {
-      link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-      link.download = 'Radar-Pulse-' + lang + '.csv'
-      document.body.append(link)
-      link.click()
-      setDownloadError(false)
-    } catch {
-      setDownloadError(true)
-    } finally {
-      link.remove()
-      if (link.href) window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-    }
+    void exportFile(exportRadarPulseCsv(result, lang), 'Radar-Pulse-' + lang + '.csv')
   }
   return <>
     <div className="sim-row" data-summary={summary}>
@@ -312,7 +299,7 @@ function Report({ result, bands, record }: ReportProps) {
         <button className="sim-primary" onClick={download}><Download size={17}/>{t('导出 CSV', 'Export CSV')}</button>
         <button onClick={() => record(title, title + '\n' + summary, true)}><Copy size={17}/>{t('复制摘要', 'Copy summary')}</button>
       </div>
-      {downloadError && <p className="hint error">{t('CSV 生成失败，请检查数据。', 'Cannot generate CSV. Check input data.')}</p>}
+      {feedback}
       <DetailTable key={bandLabel(bands) + points.length} result={result}/>
     </Panel>
   </>
@@ -359,6 +346,7 @@ function Spectrum({ result, bands }: Pick<ReportProps, 'result' | 'bands'>) {
   const min = points[0].freqMHz
   const max = points[points.length - 1].freqMHz
   const top = Math.max(worst.recommendedPaPeakW, rated ?? 0)
+  const axis = powerAxis(top)
   const x = (f: number) => min === max ? 239 : 76 + (f-min)/(max-min)*326
   const y = (w: number) => 190 - w/top*164
   const ticks = min === max ? [min] : [min, min + (max-min)/2, max]
@@ -371,6 +359,7 @@ function Spectrum({ result, bands }: Pick<ReportProps, 'result' | 'bands'>) {
 
   function inspect(event: React.PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width) return
     const mouseX = (event.clientX - bounds.left) / bounds.width * 440
     const f = min + (max-min) * ((mouseX - 76) / 326)
     let lo = 0
@@ -389,12 +378,16 @@ function Spectrum({ result, bands }: Pick<ReportProps, 'result' | 'bands'>) {
       {rated && <span>{t('功放额定', 'PA rating')} · {watts(rated)}</span>}
     </div>
     <svg className="radar-chart spectrum" viewBox="0 0 440 234" role="img" aria-label={title}
-      onPointerDown={inspect} onPointerMove={inspect}>
+      onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); inspect(e) }}
+      onPointerMove={e => {
+        if (e.pointerType === 'mouse' && e.buttons === 0) return
+        inspect(e)
+      }}>
       {[0, .25, .5, .75, 1].map(k => <g key={k}>
         <path className="plot-grid" d={'M76 ' + y(k*top) + 'H402'}/>
-        <text x="68" y={y(k*top)+5} textAnchor="end">{format(k*top, 1)}</text>
+        <text x="68" y={y(k*top)+5} textAnchor="end">{axis.format(k * top)}</text>
       </g>)}
-      <text x="68" y="13" textAnchor="end">W</text>
+      <text x="68" y="13" textAnchor="end">{axis.unit}</text>
       {ticks.map(f => <g key={f}>
         <path className="plot-grid" d={'M' + x(f) + ' 26V190'}/>
         <text x={x(f)} y="211" textAnchor="middle">{format(f, 3)}</text>

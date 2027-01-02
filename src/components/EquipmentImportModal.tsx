@@ -53,11 +53,20 @@ function envelope(items: ImportedPaItem[]) {
   return bands
 }
 
+export async function readDelimitedFile(file: File) {
+  const bytes = await file.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('gb18030').decode(bytes)
+  }
+}
+
 export function equipmentMessage(text: string, t: Translate) {
   const split = text.lastIndexOf(' / ')
   if (split < 0) return text
   const zh = text.slice(0, split)
-  const prefix = zh.match(/^(.+ )(?=[\u4e00-\u9fff])/)?.[1] ?? ''
+  const prefix = zh.split(' / ')[0].match(/^(.+ )(?=[\u4e00-\u9fff])/)?.[1] ?? ''
   return t(zh, prefix + text.slice(split + 3))
 }
 
@@ -89,8 +98,12 @@ export function EquipmentImportModal({ rows, onClose, onApply }: Props) {
   const [asKit, setAsKit] = useState(false)
   useEffect(() => {
     const el = dialog.current!
-    el.showModal()
-    return () => el.close()
+    if (typeof el.showModal === 'function') el.showModal()
+    else el.setAttribute('open', '')
+    return () => {
+      if (typeof el.close === 'function') el.close()
+      else el.removeAttribute('open')
+    }
   }, [])
 
   function preview(next?: EquipmentImportResult) {
@@ -106,7 +119,8 @@ export function EquipmentImportModal({ rows, onClose, onApply }: Props) {
     preview()
     try {
       if (/\.xlsx?$/i.test(file.name)) preview(parseEquipmentWorkbook(await file.arrayBuffer()))
-      else if (/\.(csv|tsv|json)$/i.test(file.name)) preview(parseText(await file.text(), /\.json$/i.test(file.name)))
+      else if (/\.(csv|tsv)$/i.test(file.name)) preview(parseText(await readDelimitedFile(file), false))
+      else if (/\.json$/i.test(file.name)) preview(parseText(await file.text(), true))
       else setFailed(true)
     } catch {
       setFailed(true)
@@ -179,6 +193,9 @@ export function EquipmentImportModal({ rows, onClose, onApply }: Props) {
           <span className="equipment-tags">
             {item.assetCode && <span>asset_code · {item.assetCode}</span>}
             {item.serialNo && <span>S/N · {item.serialNo}</span>}
+            {item.calState?.toUpperCase() === 'INACTIVE' && <span className="warning">
+              {t('缺少校准日期 (INACTIVE)', 'Missing calibration date (INACTIVE)')}
+            </span>}
             {data && badges(item, data.warnings, t)}
           </span>
         </span>
@@ -188,7 +205,12 @@ export function EquipmentImportModal({ rows, onClose, onApply }: Props) {
     </div>
   }
 
-  return <dialog className="equipment-modal" ref={dialog} aria-labelledby="equipment-title" onCancel={onClose}>
+  return <dialog className="equipment-modal" ref={dialog} aria-labelledby="equipment-title" onCancel={onClose}
+    onClick={e => {
+      if (e.target !== e.currentTarget) return
+      const rect = e.currentTarget.getBoundingClientRect()
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) onClose()
+    }}>
     <header className="line">
       <h2 id="equipment-title">{t('导入实验室设备清单', 'Import lab equipment')}</h2>
       <button className="icon" aria-label={t('关闭', 'Close')} onClick={onClose}><X size={20}/></button>

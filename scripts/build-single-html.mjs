@@ -31,6 +31,9 @@ html = html.replace(/<script\s+type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g
 });
 
 const outFile = path.join(outDir, `EMC便捷电磁计算工具箱-v${version}.html`);
+if (/(?:href|src)="\/[^"]+"/i.test(html)) {
+  throw new Error('Single-file HTML still contains root-relative href/src references!');
+}
 fs.writeFileSync(outFile, html, 'utf8');
 const stat = fs.statSync(outFile);
 console.log(`SINGLE_HTML_OK: ${outFile} (${(stat.size / 1024).toFixed(1)} KB)`);

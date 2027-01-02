@@ -63,7 +63,15 @@ function syncLanguageParam(lang: Lang) {
     params.set('lang', lang)
     url.hash = path + '?' + params
   } else url.searchParams.set('lang', lang)
-  history.replaceState(history.state, '', url)
+  try { history.replaceState(history.state, '', url) } catch { /* Some file:// contexts deny history writes. */ }
+}
+
+// loadData applies URL overrides. Keep the stored language intact when saving other embedded settings.
+function saveEmbeddedData(data: ReturnType<typeof loadData>) {
+  try {
+    const stored = JSON.parse(localStorage.getItem('emc.toolbox.v1') ?? '{}')
+    return saveData({ ...data, settings: { ...data.settings, lang: stored?.settings?.lang } })
+  } catch { return false }
 }
 
 export default function App({ offline }: { offline: string }) {
@@ -82,11 +90,12 @@ function Workspace({ data, setData, offline }: {
 }) {
   const { t, lang } = useI18n()
   const [embedded, setEmbedded] = useState(() => parseLimsParams().isEmbedded)
+  const [embedTab, setEmbedTab] = useState<'standards' | 'profile'>()
   const appTitle = t('EMC 便捷电磁计算工具箱', 'EMC Engineering Toolbox')
   const [page, setPage] = useState(currentPage)
   const chosenLang = useRef<Lang>()
   const [start, setStart] = useState<SimulationStart>()
-  const initialData = useRef(parseLimsParams().lang ? null : data)
+  const initialData = useRef(!embedded && parseLimsParams().lang ? null : data)
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [manual, setManual] = useState('')
@@ -97,7 +106,7 @@ function Workspace({ data, setData, offline }: {
   const { settings, favorites } = data
   const id = isTool(page) ? page : null
   const Calculator = id && calculators[id]
-  const tab = id ? 'home' : page
+  const tab = embedTab ?? (id ? 'home' : page)
   const activeTab = tabs.find(([key]) => key === tab) ?? tabs[0]
   const tabName = t(activeTab[1], activeTab[2])
 
@@ -106,33 +115,40 @@ function Workspace({ data, setData, offline }: {
       const next = currentPage()
       const params = parseLimsParams()
       setEmbedded(params.isEmbedded)
-      // Old history entries may still contain the language used at first launch.
-      if (chosenLang.current) syncLanguageParam(chosenLang.current)
-      else if (params.lang) {
-        const lang = params.lang
+      setEmbedTab(undefined)
+      // The host owns the embedded route. Seed its language only on entry.
+      if (chosenLang.current) {
+        if (!params.isEmbedded) syncLanguageParam(chosenLang.current)
+      } else if (embedded !== params.isEmbedded || (!params.isEmbedded && params.lang)) {
+        const lang = params.lang ?? loadData().settings.lang
         setData(prev => prev.settings.lang === lang ? prev : { ...prev, settings: { ...prev.settings, lang } })
       }
       setPage(next)
       window.requestAnimationFrame(() => window.scrollTo(0, next === 'home' ? scrollPosition.current : 0))
     }
     window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
-  }, [])
+    window.addEventListener('popstate', navigate)
+    return () => {
+      window.removeEventListener('hashchange', navigate)
+      window.removeEventListener('popstate', navigate)
+    }
+  }, [embedded, setData])
   useEffect(() => {
     // Only seed the first mount from module 2. Shell reset restores the ISO defaults.
     if (page === 'power-simulation') setStart(undefined)
   }, [page])
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
-    document.title = (id ? t(tools[id].title, tools[id].titleEn) : tabName) + ' · ' + appTitle
-  }, [lang, t, id, tabName, appTitle])
+    document.title = (id && !embedTab ? t(tools[id].title, tools[id].titleEn) : tabName) + ' · ' + appTitle
+  }, [lang, t, id, embedTab, tabName, appTitle])
   useEffect(() => {
     document.documentElement.dataset.theme = settings.dark ? 'dark' : 'light'
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', settings.dark ? '#0E1512' : '#008143')
   }, [settings.dark])
   useEffect(() => {
-    if (data !== initialData.current) setTemporary(!saveData(data))
-  }, [data])
+    if (data === initialData.current) return
+    setTemporary(!(embedded && !chosenLang.current ? saveEmbeddedData(data) : saveData(data)))
+  }, [data, embedded])
   useEffect(() => {
     const el = dialog.current
     if (!manual || !el || el.open) return
@@ -141,6 +157,7 @@ function Workspace({ data, setData, offline }: {
   }, [manual])
 
   function open(tool: ToolId) {
+    setEmbedTab(undefined)
     if (page === 'home') scrollPosition.current = window.scrollY
     if (page === tool) return window.scrollTo(0, 0)
     history.pushState({ fromToolbox: true }, '', route(tool))
@@ -154,7 +171,7 @@ function Workspace({ data, setData, offline }: {
   function update(value: Partial<Settings>) {
     if (value.lang) {
       chosenLang.current = value.lang
-      syncLanguageParam(value.lang)
+      if (!embedded) syncLanguageParam(value.lang)
     }
     setData(prev => ({ ...prev, settings: { ...prev.settings, ...value } }))
   }
@@ -193,8 +210,29 @@ function Workspace({ data, setData, offline }: {
       {settings.dark ? <Sun size={21}/> : <Moon size={21}/>}
     </button>
   </div>
+  const storageWarning = temporary && <p className="hint error">
+    {t('本机存储不可用，当前改动仅在本次打开期间保留。', 'Local storage unavailable. Changes last for this session only.')}
+  </p>
+  const profile = <ProfilePage {...{ data, update, open, copy, offline }}
+    clear={() => setData(prev => ({ ...prev, history: [] }))}/>
+  function toggleEmbedTab(next: typeof embedTab) {
+    setEmbedTab(embedTab === next || page === next ? undefined : next)
+    window.scrollTo(0, 0)
+  }
   return <div className={embedded ? 'app embedded' : 'app'}>
-    {embedded ? <header className="embed-bar">{switches}</header> : <>
+    {embedded ? <header className="embed-bar">
+      {tabs.map(([key, zh, en, Icon]) => {
+        if (key !== 'profile' && key !== 'standards') return null
+        const label = t(key === 'profile' ? '设置' : zh, en)
+        return <button key={key} className="embed-tab" aria-label={label} title={label}
+          aria-pressed={tab === key} onClick={() => toggleEmbedTab(key)}>
+          <Icon size={18}/><span>{label}</span>
+        </button>
+      })}
+      {embedTab && <button className="icon" aria-label={t('返回原页面', 'Return to previous page')}
+        onClick={() => toggleEmbedTab(undefined)}><X size={18}/></button>}
+      {switches}
+    </header> : <>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-label">DEKRA · EMC</div>
@@ -228,15 +266,20 @@ function Workspace({ data, setData, offline }: {
         {switches}
       </div>
     </header>}
-    <main>
-      {temporary && <p className="hint error">{t('本机存储不可用，当前改动仅在本次打开期间保留。', 'Local storage unavailable. Changes last for this session only.')}</p>}
+    {/* Keep the calculator and its LIMS subscription mounted while viewing settings or standards. */}
+    {embedTab && <main>
+      {storageWarning}
+      <h1>{tabName}</h1>
+      {embedTab === 'profile' ? profile : <StandardsPage/>}
+    </main>}
+    <main style={embedTab ? { display: 'none' } : undefined}>
+      {storageWarning}
       {page === 'home' && <h1 className="workspace-title">{tabName}</h1>}
       {!id && page !== 'home' && <h1>{tabName}</h1>}
       {page === 'home' && <HomePage {...{ query, setQuery, open, favorites, toggleFavorite }}/>}
       {page === 'quick' && <QuickConvertPage record={record}/>}
       {page === 'standards' && <StandardsPage/>}
-      {page === 'profile' && <ProfilePage {...{ data, update, open, copy, offline }}
-        clear={() => setData(prev => ({ ...prev, history: [] }))}/>}
+      {page === 'profile' && profile}
       {id && Calculator && <CalculatorShell key={id} {...{ id, back, record, favorites, toggleFavorite }}>
         <Calculator record={record} initial={start} openSimulation={seed => {
           setStart(seed)

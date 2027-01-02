@@ -5,7 +5,7 @@ import type { CableName } from '../data/rfReference'
 import type { FieldProbeSpec } from '../data/fieldProbes'
 import { antennaParameters } from './antenna'
 import { DEFAULT_MARGIN_DB, finite, nonNegative, positive, SPEED_OF_LIGHT } from './constants'
-import { immunityField, type Modulation } from './immunityModulation'
+import { immunityField, modulationPower, type Modulation } from './immunityModulation'
 import { cableLoss } from './rfSelection'
 import { vswr } from './vswr'
 import { wavelength } from './wavelength'
@@ -311,7 +311,12 @@ export interface SimulationSeries {
   points: SimulationPoint[]
 }
 
-export type WorstPoint = SimulationPoint & { distanceM: number; polarization: Polarization }
+export type WorstPoint = SimulationPoint & {
+  distanceM: number
+  polarization: Polarization
+  paRecommendedW: number
+  paForwardW: number
+}
 
 export interface SimulationSummary {
   worst: WorstPoint
@@ -358,10 +363,10 @@ function modulationAt(mode: SimulationModulation, freqMHz: number, custom?: Modu
   }
 }
 
-function validBands<T extends Band>(bands: readonly T[], value: (b: T) => number) {
+function validBands<T extends Band>(bands: readonly T[], value: (b: T) => number, allowOverlap = false) {
   if (!Array.isArray(bands)) return false
   for (const [i, b] of bands.entries()) {
-    if (!validBand(b) || !positive(value(b)) || (i && b.minMHz < bands[i - 1].maxMHz)) return false
+    if (!validBand(b) || !positive(value(b)) || (!allowOverlap && i && b.minMHz < bands[i - 1].maxMHz)) return false
   }
   return true
 }
@@ -374,10 +379,31 @@ function bandAt<T extends Band>(bands: readonly T[], f: number) {
   return null
 }
 
+function paRatingAt(bands: readonly PaSegment[], f: number) {
+  // 仅相接的两段仍在公共端点切换到新段。重叠段和单频点按最大额定值校核。
+  let ending = 0
+  let best = 0
+  let startsHere = false
+  let spansBoundary = false
+  for (const { minMHz, maxMHz, ratedPowerW } of bands) {
+    if (f < minMHz || f > maxMHz) continue
+    if (f === maxMHz && minMHz < f) ending = Math.max(ending, ratedPowerW)
+    else {
+      if (f === minMHz && f < maxMHz) startsHere = true
+      if (minMHz < f && f < maxMHz) spansBoundary = true
+      best = Math.max(best, ratedPowerW)
+    }
+  }
+  return (startsHere && !spansBoundary ? best : Math.max(best, ending)) || null
+}
+
+function worstPoint(p: SimulationPoint, { distanceM, polarization }: SimulationSeries): WorstPoint {
+  return { ...p, distanceM, polarization, paRecommendedW: p.recommendedPaW, paForwardW: p.pepPowerW }
+}
+
 function summarize(series: SimulationSeries[], probeEnabled: boolean): SimulationSummary {
-  const { distanceM, polarization, points } = series[0]
   const summary: SimulationSummary = {
-    worst: { ...points[0], distanceM, polarization }, worstH: null, worstV: null,
+    worst: worstPoint(series[0].points[0], series[0]), worstH: null, worstV: null,
     paExceededCount: 0, maxPaDeficitDb: 0, maxPaDeficitW: 0, antennaPowerExceededCount: 0,
     probeFreqExceededCount: 0, probeFieldExceededCount: 0, probeMaxPeakFieldVPerM: null,
     nearFieldUpperMHz: 0,
@@ -388,7 +414,7 @@ function summarize(series: SimulationSeries[], probeEnabled: boolean): Simulatio
     for (const p of s.points) {
       const prev = summary[key]
       if (!prev || p.recommendedPaW > prev.recommendedPaW) {
-        const worst = { ...p, distanceM: s.distanceM, polarization: s.polarization }
+        const worst = worstPoint(p, s)
         summary[key] = worst
         if (p.recommendedPaW > summary.worst.recommendedPaW) summary.worst = worst
       }
@@ -426,7 +452,7 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
       !positive(targetFieldVPerM) || typeof includeVswr !== 'boolean' ||
       (cable !== undefined && (!cable || !positive(cable.lengthM))) ||
       !validBands(targetFieldSegments, b => b.targetFieldVPerM) ||
-      !validBands(paEnvelope, b => b.ratedPowerW) || paEnvelope.length > 3 ||
+      !validBands(paEnvelope, b => b.ratedPowerW, true) ||
       (interpolation !== 'log' && interpolation !== 'linear') ||
       (config.points !== undefined && config.segments !== undefined)) return null
 
@@ -462,7 +488,9 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
     const mismatch = includeVswr && p.vswr !== undefined ? vswr('vswr', p.vswr)?.mismatchLossDb : 0
     if (field === undefined || !mod || !wave || loss === undefined || mismatch == null) return null
     const totalLossDb = extraLossDb + loss + mismatch
-    const peakFieldVPerM = mod.type === 'AM' ? field * (1 + mod.depthPercent / 100) : field
+    const modUnit = modulationPower(1, mod)
+    if (!modUnit) return null
+    const peakFieldVPerM = field * modUnit.envelopeRatio
     if (!positive(peakFieldVPerM)) return null
     const probeFreqOutOfRange = !!fieldProbe && (freqMHz < fieldProbe.minMHz || freqMHz > fieldProbe.maxMHz)
     const probeFieldOutOfRange = !!fieldProbe && (field < fieldProbe.minVPerM || peakFieldVPerM > fieldProbe.maxVPerM)
@@ -472,7 +500,7 @@ export function runPowerSimulation(config: PowerSimulationConfig = {}): PowerSim
     if (probeFieldOutOfRange && fieldProbe) {
       warnings.add(fieldProbe.model + ' 目标或峰值超出探头量程 / Outside probe range ' + fieldProbe.minVPerM + '–' + fieldProbe.maxVPerM + ' V/m')
     }
-    const paRatedW = bandAt(paEnvelope, freqMHz)?.ratedPowerW ?? null
+    const paRatedW = paRatingAt(paEnvelope, freqMHz)
     const antennaMaxPowerW = p.maxPowerW ?? null
     if (paEnvelope.length && paRatedW === null) warnings.add('部分频点未配置功放额定功率，未校核功放。')
     if (antennaMaxPowerW === null) warnings.add('部分频点缺少天线耐受功率，未校核天线。')
@@ -554,7 +582,7 @@ export function exportSimulationCsv(result: PowerSimulationResult, lang: 'zh' | 
       ' dB | 计入失配=' + c.includeVswr :
       '# Modulation=' + c.modulation + ' | Extra loss=' + c.extraLossDb + ' dB | Margin=' + c.marginDb +
       ' dB | Mismatch=' + c.includeVswr,
-    ...result.warnings.map(w => '# ' + csvCell(w.replace(/[\r\n]+/g, ' '))),
+    ...result.warnings.map(w => csvCell('# ' + w.replace(/[\r\n]+/g, ' '))),
     (lang === 'zh' ? zhHeaders : ['distanceM', 'polarization', ...csvColumns, ...probeColumns, 'probeModel']).join(','),
   ]
   for (const s of result.series) {

@@ -73,8 +73,9 @@ export function useLinked<K extends string>(initial: K, start: number) {
 }
 
 export function Panel({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
+  const { t } = useI18n()
   return <section className="panel">
-    <div className="line"><h2 data-record={'【' + title + '】'}>{title}</h2>{aside}</div>
+    <div className="line"><h2 data-record={t('【' + title + '】', '[' + title + ']')}>{title}</h2>{aside}</div>
     {children}
   </section>
 }
